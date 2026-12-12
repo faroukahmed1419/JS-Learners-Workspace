@@ -61,17 +61,26 @@
       <div id="arenaSidebar" class="rail-content">
         <div class="rail-header">
           <span class="rail-heading">التحديات</span>
-          <span id="arenaProgressText" class="mono-meta">0 / 7</span>
+          <span id="arenaProgressText" class="mono-meta">0 / 10</span>
         </div>
         <div id="challengeList" class="rail-groups" role="list"></div>
       </div>
 
       <div id="roadmapSidebar" class="rail-content" hidden>
-        <div class="rail-header">
-          <span class="rail-heading">مراحل الخريطة</span>
-          <span id="roadmapProgressText" class="mono-meta">0 / 30</span>
+        <div class="rail-section">
+          <div class="rail-header">
+            <span class="rail-heading">مراحل الخريطة</span>
+            <span id="roadmapProgressText" class="mono-meta">0 / 30</span>
+          </div>
+          <div id="roadmapStageList" class="rail-list" role="list"></div>
         </div>
-        <div id="roadmapStageList" class="rail-list" role="list"></div>
+
+        <div class="rail-section">
+          <div class="rail-header">
+            <span class="rail-heading">المكتبة والمراجع</span>
+          </div>
+          <div id="guidesList" class="rail-list" role="list"></div>
+        </div>
       </div>
 
       <div id="myspaceSidebar" class="rail-content" hidden>
@@ -114,6 +123,7 @@
             <div class="progress-track" aria-hidden="true">
               <div id="roadmapBarFill" class="progress-fill" style="width: 0%"></div>
             </div>
+            <div id="squadProgressStrip" class="squad-strip" aria-label="تقدم الفريق"></div>
           </div>
 
           <header class="roadmap-stage-head">
@@ -128,7 +138,7 @@
           </div>
 
           <section class="rm-section" aria-label="مواضيع المرحلة">
-            <h2 class="rm-section-title">المواضيع (علّم على اللي فهمته)</h2>
+            <h2 class="rm-section-title">دروس المرحلة (افتح أي درس للشرح والمثال)</h2>
             <div id="rmTopicsList" class="topic-checklist"></div>
             <div id="rmArenaLinks" class="rm-arena-links" hidden></div>
           </section>
@@ -147,10 +157,24 @@
           <section class="rm-section" aria-label="اختبار سريع على المرحلة">
             <div class="rm-quiz-head">
               <h2 class="rm-section-title">اختبر فهمك (3 أسئلة)</h2>
-              <span id="rmQuizScore" class="result-badge">لم يُحل بعد</span>
+              <div class="rm-quiz-meta">
+                <button id="rmRetakeQuizBtn" class="inline-action" type="button" hidden>إعادة الاختبار</button>
+                <span id="rmQuizScore" class="result-badge">لم يُحل بعد</span>
+              </div>
             </div>
             <div id="rmQuizList" class="quiz-list"></div>
           </section>
+        </div>
+      </article>
+
+      <!-- MODE 4: Library Guide Reader -->
+      <article id="guideView" class="roadmap-view" hidden>
+        <div class="roadmap-inner">
+          <div class="guide-topbar">
+            <button id="backToRoadmapBtn" class="btn-quiet btn-xs" type="button">العودة للخريطة</button>
+            <span id="guideSlugLabel" class="mono-meta" dir="ltr">guides/</span>
+          </div>
+          <div id="guideContent" class="guide-prose"></div>
         </div>
       </article>
 
@@ -191,6 +215,9 @@
 
           <div class="ws-actions">
             <button id="toggleBriefBtn" class="btn-quiet" type="button" hidden>الشرح والتلميحات</button>
+            <button id="togglePeerBtn" class="btn-quiet" type="button" hidden>حلول صحابي</button>
+            <button id="resetStarterBtn" class="btn-quiet" type="button" hidden>إعادة للبداية</button>
+            <button id="deleteFileBtn" class="btn-quiet btn-danger-ghost" type="button" hidden>حذف</button>
             <button id="saveFileBtn" class="btn-quiet" type="button">حفظ</button>
             <button id="primaryRunBtn" class="btn-primary" type="button">
               <svg class="ico ico-play" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><polygon points="6 3 20 12 6 21 6 3"/></svg>
@@ -200,8 +227,18 @@
           </div>
         </div>
 
+        <!-- Peer Solutions Comparison Panel (Spoiler Guarded) -->
+        <section id="peerPanel" class="brief-sheet" hidden aria-label="مقارنة حلول الفريق">
+          <div class="peer-header">
+            <div id="peerTabs" class="peer-tabs"></div>
+            <button id="closePeerBtn" class="inline-action" type="button">إغلاق</button>
+          </div>
+          <div id="peerBody" class="peer-body"></div>
+        </section>
+
         <!-- On-Demand Collapsible Challenge Reference -->
         <section id="challengeBrief" class="brief-sheet" hidden aria-label="شرح التحدي والتلميحات">
+          <p id="challengeStory" class="brief-story" hidden></p>
           <p id="challengeSummary" class="brief-lead"></p>
           <div id="challengeDetails" class="brief-details"></div>
           <div id="challengeDiagramWrap" class="diagram-block" hidden>
@@ -217,9 +254,10 @@
           <div id="hintsBox" class="hints-strip" hidden></div>
         </section>
 
-        <!-- Syntax-Highlighted Code Editor -->
+        <!-- Syntax-Highlighted Code Editor & Markdown Preview -->
         <div class="editor-well">
-          <div class="editor-scroll-wrap" dir="ltr">
+          <div id="notePreview" class="note-preview" hidden></div>
+          <div id="editorScrollWrap" class="editor-scroll-wrap" dir="ltr">
             <pre id="lineNumbers" class="line-gutter" aria-hidden="true">1</pre>
             <div class="editor-layer-wrap">
               <pre id="codeHighlight" class="code-highlight" aria-hidden="true"></pre>

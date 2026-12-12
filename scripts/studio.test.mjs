@@ -10,6 +10,7 @@ async function makeTempWorkspace() {
   const tmpRoot = await fs.mkdtemp(path.join(os.tmpdir(), 'js-studio-test-'));
   await fs.cp(path.join(DEFAULT_ROOT, 'arena'), path.join(tmpRoot, 'arena'), { recursive: true });
   await fs.cp(path.join(DEFAULT_ROOT, 'squad'), path.join(tmpRoot, 'squad'), { recursive: true });
+  await fs.cp(path.join(DEFAULT_ROOT, 'guides'), path.join(tmpRoot, 'guides'), { recursive: true });
   return tmpRoot;
 }
 
@@ -20,7 +21,7 @@ async function startServer(rootDir, fetchImpl) {
   return { server, baseUrl: `http://127.0.0.1:${port}` };
 }
 
-test('Studio serves UI HTML and /api/state with 3 members and 7 challenges', async () => {
+test('Studio serves UI HTML and /api/state with 3 members and 10 challenges', async () => {
   const rootDir = await makeTempWorkspace();
   const { server, baseUrl } = await startServer(rootDir);
   try {
@@ -35,7 +36,7 @@ test('Studio serves UI HTML and /api/state with 3 members and 7 challenges', asy
     assert.strictEqual(data.ok, true);
     assert.strictEqual(data.member, 'abokamal');
     assert.deepStrictEqual(data.members, ['abokamal', 'basel', 'farouk']);
-    assert.strictEqual(data.challenges.length, 7);
+    assert.strictEqual(data.challenges.length, 10);
     assert.strictEqual(data.gemini.hasKey, false);
   } finally {
     server.close();
@@ -162,6 +163,7 @@ test('Studio saves Gemini key to .env, masks it in GET, auto-picks Flash model, 
     // Also verify /api/progress persistence
     const p1 = await (await fetch(`${baseUrl}/api/progress?member=abokamal`)).json();
     assert.deepStrictEqual(p1.completedTopics, []);
+    assert.deepStrictEqual(p1.passedChallenges, []);
 
     const pSave = await (
       await fetch(`${baseUrl}/api/progress`, {
@@ -172,6 +174,66 @@ test('Studio saves Gemini key to .env, masks it in GET, auto-picks Flash model, 
     ).json();
     assert.deepStrictEqual(pSave.completedTopics, ['b1', 'b2']);
     assert.strictEqual(pSave.passedQuizzes['stage-1-basics'], 3);
+
+    // Passing arena check auto-persists passedChallenges and shows in /api/squad-progress & /api/arena/peer
+    const checkRes = await (
+      await fetch(`${baseUrl}/api/arena/check`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          member: 'abokamal',
+          challengeId: '01-shawarma-bill',
+          code: 'export function splitShawarmaBill(s, t, p) { if (p <= 0 || s < 0 || t < 0) return null; const total = Number((s * (1 + t / 100)).toFixed(2)); return { total, perPerson: Number((total / p).toFixed(2)) }; }',
+        }),
+      })
+    ).json();
+    assert.strictEqual(checkRes.ok, true);
+
+    const p2 = await (await fetch(`${baseUrl}/api/progress?member=abokamal`)).json();
+    assert.deepStrictEqual(p2.passedChallenges, ['01-shawarma-bill']);
+
+    const squadProg = await (await fetch(`${baseUrl}/api/squad-progress`)).json();
+    assert.strictEqual(squadProg.ok, true);
+    assert.strictEqual(squadProg.totalChallenges, 10);
+    const ahmedRow = squadProg.squad.find((s) => s.member === 'abokamal');
+    assert.strictEqual(ahmedRow.completedTopicsCount, 2);
+    assert.deepStrictEqual(ahmedRow.passedChallenges, ['01-shawarma-bill']);
+
+    const peerRes = await (await fetch(`${baseUrl}/api/arena/peer?member=abokamal&challengeId=01-shawarma-bill`)).json();
+    assert.strictEqual(peerRes.ok, true);
+    assert.strictEqual(peerRes.exists, true);
+    assert.match(peerRes.content, /splitShawarmaBill/);
+
+    // Guides allowlist + traversal rejection
+    const guidesList = await (await fetch(`${baseUrl}/api/guides`)).json();
+    assert.strictEqual(guidesList.guides.length, 4);
+    const guideOk = await (await fetch(`${baseUrl}/api/guide?name=js-under-the-hood`)).json();
+    assert.strictEqual(guideOk.ok, true);
+    assert.match(guideOk.content, /Event Loop/);
+    const guideBad = await fetch(`${baseUrl}/api/guide?name=../.env`);
+    assert.strictEqual(guideBad.status, 400);
+
+    // Scoped file delete works in playground/notes and rejects challenges/
+    await fetch(`${baseUrl}/api/file/save`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ member: 'abokamal', category: 'playground', name: 'temp.js', content: 'console.log(1);' }),
+    });
+    const delOk = await (
+      await fetch(`${baseUrl}/api/file/delete`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ member: 'abokamal', category: 'playground', name: 'temp.js' }),
+      })
+    ).json();
+    assert.strictEqual(delOk.ok, true);
+
+    const delBlocked = await fetch(`${baseUrl}/api/file/delete`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ member: 'abokamal', category: 'challenges', name: '01-shawarma-bill.js' }),
+    });
+    assert.strictEqual(delBlocked.status, 400);
   } finally {
     server.close();
     await fs.rm(rootDir, { recursive: true, force: true });

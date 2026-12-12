@@ -1,4 +1,4 @@
-// مساحتك الحرة يا فاروق! جرّب أي كود JS هنا ودوس Run (أو Ctrl+Enter)
+// Free JS Playground — try any code and press Ctrl+Enter!
 const member = "Farouk";
 const streakDay = 1;
 

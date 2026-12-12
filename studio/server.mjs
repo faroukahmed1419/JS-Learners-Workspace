@@ -12,6 +12,7 @@ import {
   getMemberSolutionPath,
   getSquadStatus,
   grabChallenge,
+  resolveChallenge,
   resolveMember,
 } from '../scripts/arena.mjs';
 import { askGeminiMentor, getGeminiConfig, saveAndVerifyGeminiKey } from './gemini.mjs';
@@ -35,6 +36,46 @@ const ALLOWED_CATEGORIES = {
   notes: '.md',
   challenges: '.js',
 };
+
+const GUIDES_CATALOG = [
+  { slug: 'js-under-the-hood', title: 'أسرار JS تحت الكبوت' },
+  { slug: 'ai-honor-code', title: 'دستور استخدام الـ AI' },
+  { slug: 'git-survival', title: 'دليل النجاة من Git' },
+  { slug: 'gemini-setup', title: 'دليل مفتاح جوجل' },
+];
+
+async function readMemberProgress(rootDir, member) {
+  const progressPath = path.join(rootDir, 'squad', member, 'progress.json');
+  try {
+    const raw = await fs.readFile(progressPath, 'utf8');
+    const parsed = JSON.parse(raw);
+    return {
+      completedTopics: Array.isArray(parsed.completedTopics) ? parsed.completedTopics : [],
+      passedQuizzes: parsed.passedQuizzes && typeof parsed.passedQuizzes === 'object' ? parsed.passedQuizzes : {},
+      passedChallenges: Array.isArray(parsed.passedChallenges) ? parsed.passedChallenges : [],
+    };
+  } catch {
+    return { completedTopics: [], passedQuizzes: {}, passedChallenges: [] };
+  }
+}
+
+async function writeMemberProgress(rootDir, member, data) {
+  const progressPath = path.join(rootDir, 'squad', member, 'progress.json');
+  const clean = {
+    completedTopics: [...new Set((data.completedTopics || []).filter((t) => typeof t === 'string' && t.length <= 80))],
+    passedQuizzes: {},
+    passedChallenges: [...new Set((data.passedChallenges || []).filter((c) => typeof c === 'string' && c.length <= 80))],
+  };
+  if (data.passedQuizzes && typeof data.passedQuizzes === 'object') {
+    for (const [k, v] of Object.entries(data.passedQuizzes)) {
+      if (typeof k === 'string' && k.length <= 60 && typeof v === 'number') {
+        clean.passedQuizzes[k] = v;
+      }
+    }
+  }
+  await fs.writeFile(progressPath, JSON.stringify(clean, null, 2) + '\n', 'utf8');
+  return clean;
+}
 
 function sendJson(res, status, data) {
   const body = JSON.stringify(data);
@@ -207,6 +248,16 @@ export function createStudioServer({ rootDir = DEFAULT_ROOT, fetchImpl = fetch }
         return sendJson(res, 200, { ok: true, fileName: scoped.fileName, savedAt: new Date().toISOString() });
       }
 
+      if (pathname === '/api/file/delete' && req.method === 'POST') {
+        const body = await readJsonBody(req);
+        if (body.category !== 'playground' && body.category !== 'notes') {
+          return sendJson(res, 400, { ok: false, error: 'Deleting files is only allowed in playground or notes.' });
+        }
+        const scoped = await resolveScopedFile(rootDir, body.member, body.category, body.name);
+        await fs.unlink(scoped.absPath);
+        return sendJson(res, 200, { ok: true, deleted: scoped.fileName });
+      }
+
       if (pathname === '/api/arena/grab' && req.method === 'POST') {
         const body = await readJsonBody(req);
         const grabbed = await grabChallenge(rootDir, body.member, body.challengeId, {
@@ -214,6 +265,18 @@ export function createStudioServer({ rootDir = DEFAULT_ROOT, fetchImpl = fetch }
         });
         const content = await fs.readFile(grabbed.destPath, 'utf8');
         return sendJson(res, 200, { ok: true, ...grabbed, content });
+      }
+
+      if (pathname === '/api/arena/peer' && req.method === 'GET') {
+        const member = await resolveMember(rootDir, url.searchParams.get('member'));
+        const challenge = await resolveChallenge(rootDir, url.searchParams.get('challengeId'));
+        const peerPath = getMemberSolutionPath(rootDir, member, challenge.id);
+        try {
+          const content = await fs.readFile(peerPath, 'utf8');
+          return sendJson(res, 200, { ok: true, member, challengeId: challenge.id, exists: true, content });
+        } catch {
+          return sendJson(res, 200, { ok: true, member, challengeId: challenge.id, exists: false, content: '' });
+        }
       }
 
       if (pathname === '/api/arena/check' && req.method === 'POST') {
@@ -225,6 +288,13 @@ export function createStudioServer({ rootDir = DEFAULT_ROOT, fetchImpl = fetch }
           await fs.writeFile(scoped.absPath, body.code, 'utf8');
         }
         const report = await checkMemberChallenge(rootDir, member, body.challengeId);
+        if (report.ok) {
+          const cur = await readMemberProgress(rootDir, member);
+          if (!cur.passedChallenges.includes(report.challengeId)) {
+            cur.passedChallenges.push(report.challengeId);
+            await writeMemberProgress(rootDir, member, cur);
+          }
+        }
         return sendJson(res, 200, report);
       }
 
@@ -275,37 +345,55 @@ export function createStudioServer({ rootDir = DEFAULT_ROOT, fetchImpl = fetch }
 
       if (pathname === '/api/progress' && req.method === 'GET') {
         const member = await resolveMember(rootDir, url.searchParams.get('member') || 'abokamal');
-        const progressPath = path.join(rootDir, 'squad', member, 'progress.json');
-        try {
-          const raw = await fs.readFile(progressPath, 'utf8');
-          const parsed = JSON.parse(raw);
-          return sendJson(res, 200, {
-            ok: true,
-            completedTopics: Array.isArray(parsed.completedTopics) ? parsed.completedTopics : [],
-            passedQuizzes: parsed.passedQuizzes && typeof parsed.passedQuizzes === 'object' ? parsed.passedQuizzes : {},
-          });
-        } catch {
-          return sendJson(res, 200, { ok: true, completedTopics: [], passedQuizzes: {} });
-        }
+        const prog = await readMemberProgress(rootDir, member);
+        return sendJson(res, 200, { ok: true, ...prog });
       }
 
       if (pathname === '/api/progress' && req.method === 'POST') {
         const body = await readJsonBody(req);
         const member = await resolveMember(rootDir, body.member);
-        const completedTopics = Array.isArray(body.completedTopics)
-          ? [...new Set(body.completedTopics.filter((t) => typeof t === 'string' && t.length <= 80))]
-          : [];
-        const passedQuizzes = {};
-        if (body.passedQuizzes && typeof body.passedQuizzes === 'object') {
-          for (const [k, v] of Object.entries(body.passedQuizzes)) {
-            if (typeof k === 'string' && k.length <= 60 && typeof v === 'number') {
-              passedQuizzes[k] = v;
-            }
-          }
+        const existing = await readMemberProgress(rootDir, member);
+        const saved = await writeMemberProgress(rootDir, member, {
+          completedTopics: body.completedTopics !== undefined ? body.completedTopics : existing.completedTopics,
+          passedQuizzes: body.passedQuizzes !== undefined ? body.passedQuizzes : existing.passedQuizzes,
+          passedChallenges: body.passedChallenges !== undefined ? body.passedChallenges : existing.passedChallenges,
+        });
+        return sendJson(res, 200, { ok: true, ...saved });
+      }
+
+      if (pathname === '/api/squad-progress' && req.method === 'GET') {
+        const members = await discoverMembers(rootDir);
+        const status = await getSquadStatus(rootDir);
+        const squad = await Promise.all(
+          members.map(async (m) => {
+            const prog = await readMemberProgress(rootDir, m);
+            const grabbedCount = status.challenges.filter((c) => c.members[m] === 'started').length;
+            const passedQuizzesCount = Object.values(prog.passedQuizzes).filter((v) => v >= 2).length;
+            return {
+              member: m,
+              completedTopicsCount: prog.completedTopics.length,
+              passedQuizzesCount,
+              passedChallenges: prog.passedChallenges,
+              grabbedCount,
+            };
+          })
+        );
+        return sendJson(res, 200, { ok: true, squad, totalChallenges: status.challenges.length });
+      }
+
+      if (pathname === '/api/guides' && req.method === 'GET') {
+        return sendJson(res, 200, { ok: true, guides: GUIDES_CATALOG });
+      }
+
+      if (pathname === '/api/guide' && req.method === 'GET') {
+        const slug = url.searchParams.get('name');
+        const entry = GUIDES_CATALOG.find((g) => g.slug === slug);
+        if (!entry) {
+          return sendJson(res, 400, { ok: false, error: 'Unknown guide.' });
         }
-        const progressPath = path.join(rootDir, 'squad', member, 'progress.json');
-        await fs.writeFile(progressPath, JSON.stringify({ completedTopics, passedQuizzes }, null, 2) + '\n', 'utf8');
-        return sendJson(res, 200, { ok: true, completedTopics, passedQuizzes });
+        const guidePath = path.join(rootDir, 'guides', `${entry.slug}.md`);
+        const content = await fs.readFile(guidePath, 'utf8');
+        return sendJson(res, 200, { ok: true, slug: entry.slug, title: entry.title, content });
       }
 
       // Static frontend files

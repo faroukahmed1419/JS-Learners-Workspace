@@ -95,18 +95,62 @@ export async function trackOrder(orderId, fetchStatus) {
   }
 }
 `,
+  '08-error-decoder': `
+export function parseUserAge(rawInput) {
+  if (rawInput === null || rawInput === undefined || typeof rawInput === 'boolean') {
+    throw new Error('INVALID_FORMAT');
+  }
+  const normalized = typeof rawInput === 'string' ? rawInput.trim() : rawInput;
+  if (normalized === '' || typeof normalized === 'object') {
+    throw new Error('INVALID_FORMAT');
+  }
+  const age = Number(normalized);
+  if (!Number.isInteger(age)) {
+    throw new Error('INVALID_FORMAT');
+  }
+  if (age < 13 || age > 120) {
+    throw new Error('OUT_OF_RANGE');
+  }
+  return age;
+}
+`,
+  '09-mini-router': `
+export function parseQueryParams(urlOrQuery) {
+  if (typeof urlOrQuery !== 'string' || !urlOrQuery.trim()) return {};
+  const withoutHash = urlOrQuery.split('#')[0];
+  if (/^https?:\\/\\//i.test(withoutHash) && !withoutHash.includes('?')) return {};
+  const qIndex = withoutHash.indexOf('?');
+  const query = qIndex !== -1 ? withoutHash.slice(qIndex + 1) : withoutHash;
+  if (!query) return {};
+  return Object.fromEntries(new URLSearchParams(query).entries());
+}
+`,
+  '10-study-analytics': `
+export function summarizeSquadStudy(sessions) {
+  const byMember = {};
+  let totalMinutes = 0;
+  for (const s of sessions) {
+    if (!s || typeof s.minutes !== 'number' || s.minutes <= 0) continue;
+    totalMinutes += s.minutes;
+    byMember[s.member] = (byMember[s.member] || 0) + s.minutes;
+  }
+  const entries = Object.entries(byMember).sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0]));
+  const topMember = entries.length > 0 ? entries[0][0] : null;
+  return { totalMinutes, byMember, topMember };
+}
+`,
 };
 
-test('doctor and discovery find all 3 squad members and 7 challenges', async () => {
+test('doctor and discovery find all 3 squad members and 10 challenges', async () => {
   const doctor = await runDoctor(DEFAULT_ROOT);
   assert.strictEqual(doctor.ok, true);
   assert.strictEqual(doctor.hasDayZero, true);
   assert.deepStrictEqual(await discoverMembers(DEFAULT_ROOT), ['abokamal', 'basel', 'farouk']);
   const challenges = await discoverChallenges(DEFAULT_ROOT);
-  assert.strictEqual(challenges.length, 7);
+  assert.strictEqual(challenges.length, 10);
 });
 
-test('all 7 starter files fail gracefully without crashing', async () => {
+test('all 10 starter files fail gracefully without crashing', async () => {
   const challenges = await discoverChallenges(DEFAULT_ROOT);
   for (const ch of challenges) {
     const result = await checkSolutionFile(ch.starterPath, ch);
@@ -116,7 +160,7 @@ test('all 7 starter files fail gracefully without crashing', async () => {
   }
 });
 
-test('all 7 reference solutions pass 100%', async () => {
+test('all 10 reference solutions pass 100%', async () => {
   const tmpDir = await fs.mkdtemp(path.join(os.tmpdir(), 'js-arena-ref-'));
   try {
     const challenges = await discoverChallenges(DEFAULT_ROOT);

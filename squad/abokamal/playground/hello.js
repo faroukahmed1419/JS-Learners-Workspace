@@ -1,4 +1,4 @@
-// مساحتك الحرة يا أبو كمال! جرّب أي كود JS هنا ودوس Run (أو Ctrl+Enter)
+// Free JS Playground — try any code and press Ctrl+Enter!
 const member = "Abo Kamal";
 const goals = ["Understand JS under the hood", "Break error phobia", "Have fun"];
 

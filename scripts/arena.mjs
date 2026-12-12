@@ -302,7 +302,7 @@ export async function runCli(argv = process.argv.slice(2), rootDir = DEFAULT_ROO
 
     if (cmd === 'list') {
       const { members, challenges } = await getSquadStatus(rootDir);
-      console.log('\nJS Learners Arena — 7 Progressive Challenges\n');
+      console.log(`\nJS Learners Arena — ${challenges.length} Progressive Challenges\n`);
       for (const ch of challenges) {
         const badges = members
           .map((m) => `${m}:${ch.members[m] === 'started' ? '[GRABBED]' : '[ ]'}`)

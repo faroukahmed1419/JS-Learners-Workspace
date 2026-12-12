@@ -10,6 +10,7 @@ const LEVEL_LABELS = {
   'Level 0 - Basics': 'المستوى 0 · الأساسيات',
   'Level 1 - Data & ES6': 'المستوى 1 · البيانات و ES6',
   'Level 2 - Under the Hood': 'المستوى 2 · تحت الكبوت',
+  'Level 3 - Real-World JS': 'المستوى 3 · الشغل الحقيقي',
 };
 
 const JS_TOKEN_RE =
@@ -26,9 +27,14 @@ const state = {
   gemini: { hasKey: false, keyPreview: '', model: 'auto' },
   activeChallengeId: null,
   activeStageId: JS_ROADMAP[0].id,
-  progress: { completedTopics: [], passedQuizzes: {} },
+  openTopics: new Set(),
+  guides: [],
+  activeGuide: null,
+  squadProgress: [],
+  progress: { completedTopics: [], passedQuizzes: {}, passedChallenges: [] },
   quizSelections: {},
   activeFile: null,
+  notePreviewOpen: false,
   revealedHints: 0,
   dirty: false,
   lastOutput: '',
@@ -131,18 +137,131 @@ function inlineMd(str) {
 }
 
 function parseChallengeReadme(md) {
-  if (!md) return { bullets: [], diagram: '' };
+  if (!md) return { story: '', bullets: [], diagram: '' };
   const diagramMatch = md.match(/```text\r?\n([\s\S]*?)```/);
   const diagram = diagramMatch ? diagramMatch[1].trim() : '';
 
+  const lines = md.split(/\r?\n/);
+  let section = '';
+  const storyLines = [];
   const bullets = [];
-  for (const line of md.split(/\r?\n/)) {
-    const trimmed = line.trim();
-    if (/^(- |\d+\. )/.test(trimmed) && !trimmed.includes('المستوى:')) {
-      bullets.push(trimmed.replace(/^(- |\d+\. )/, ''));
+
+  for (const raw of lines) {
+    const t = raw.trim();
+    if (/^##\s+/.test(t)) {
+      section = t.replace(/^##\s+/, '');
+      continue;
+    }
+    if (t.startsWith('<details') || t.startsWith('```')) {
+      section = 'ignore';
+      continue;
+    }
+    if (section.includes('القصة')) {
+      if (t) storyLines.push(t);
+    } else if (section.includes('المطلوب')) {
+      if (/^(- |\d+\. )/.test(t)) {
+        bullets.push(t.replace(/^(- |\d+\. )/, ''));
+      } else if (t && bullets.length > 0 && !t.startsWith('⚠️')) {
+        bullets[bullets.length - 1] += ` (${t.replace(/^- /, '')})`;
+      } else if (t) {
+        bullets.push(t);
+      }
     }
   }
-  return { bullets: bullets.slice(0, 5), diagram };
+
+  return {
+    story: storyLines.join(' '),
+    bullets,
+    diagram,
+  };
+}
+
+function renderMarkdownDocument(md) {
+  const cleaned = String(md || '').replace(/<\/?div[^>]*>/gi, '');
+  const blocks = [];
+  const withPlaceholders = cleaned.replace(/```([a-z]*)\r?\n([\s\S]*?)```/g, (_, lang, code) => {
+    const idx = blocks.length;
+    const inner = lang === 'js' || lang === 'javascript' ? highlightJs(code.trimEnd()) : escapeHtml(code.trimEnd());
+    blocks.push(`<pre dir="ltr"><code>${inner}</code></pre>`);
+    return `\n@@CODE_${idx}@@\n`;
+  });
+
+  const lines = withPlaceholders.split(/\r?\n/);
+  const out = [];
+  let inList = false;
+  let tableRows = [];
+
+  const flushList = () => {
+    if (inList) {
+      out.push('</ul>');
+      inList = false;
+    }
+  };
+  const flushTable = () => {
+    if (tableRows.length === 0) return;
+    const [head, ...rest] = tableRows;
+    const body = rest.filter((r) => !r.every((c) => /^[-:]+$/.test(c)));
+    out.push(
+      `<table><thead><tr>${head.map((c) => `<th>${inlineMd(c)}</th>`).join('')}</tr></thead><tbody>${body
+        .map((r) => `<tr>${r.map((c) => `<td>${inlineMd(c)}</td>`).join('')}</tr>`)
+        .join('')}</tbody></table>`
+    );
+    tableRows = [];
+  };
+
+  for (const raw of lines) {
+    const t = raw.trim();
+    if (!t) {
+      flushList();
+      flushTable();
+      continue;
+    }
+    if (/^@@CODE_\d+@@$/.test(t)) {
+      flushList();
+      flushTable();
+      out.push(t);
+      continue;
+    }
+    if (t.startsWith('|') && t.endsWith('|')) {
+      flushList();
+      tableRows.push(t.slice(1, -1).split('|').map((c) => c.trim()));
+      continue;
+    }
+    flushTable();
+    if (/^---+$/.test(t)) {
+      flushList();
+      out.push('<hr />');
+    } else if (/^#\s+/.test(t)) {
+      flushList();
+      out.push(`<h1>${inlineMd(t.replace(/^#\s+/, ''))}</h1>`);
+    } else if (/^##\s+/.test(t)) {
+      flushList();
+      out.push(`<h2>${inlineMd(t.replace(/^##\s+/, ''))}</h2>`);
+    } else if (/^###\s+/.test(t)) {
+      flushList();
+      out.push(`<h3>${inlineMd(t.replace(/^###\s+/, ''))}</h3>`);
+    } else if (/^(- |\d+\. )/.test(t)) {
+      if (!inList) {
+        out.push('<ul>');
+        inList = true;
+      }
+      out.push(`<li>${inlineMd(t.replace(/^(- |\d+\. )/, ''))}</li>`);
+    } else if (t.startsWith('>')) {
+      flushList();
+      out.push(`<p><strong>${inlineMd(t.replace(/^>\s*/, ''))}</strong></p>`);
+    } else {
+      flushList();
+      out.push(`<p>${inlineMd(t)}</p>`);
+    }
+  }
+  flushList();
+  flushTable();
+
+  let html = out.join('\n');
+  blocks.forEach((b, i) => {
+    html = html.replace(`@@CODE_${i}@@`, b);
+  });
+  return html;
 }
 
 function syncEditorView() {
@@ -156,11 +275,24 @@ function syncEditorView() {
   for (let i = 1; i <= lines; i++) nums += (i === 1 ? '' : '\n') + i;
   gutter.textContent = nums;
 
-  const isJs = state.activeFile?.name?.endsWith('.js');
-  highlight.innerHTML = isJs ? highlightJs(code) : `${escapeHtml(code)}\n`;
-  highlight.scrollTop = editor.scrollTop;
-  highlight.scrollLeft = editor.scrollLeft;
-  gutter.scrollTop = editor.scrollTop;
+  const isJs = Boolean(state.activeFile?.name?.endsWith('.js'));
+  if (isJs) {
+    editor.classList.remove('is-plain-rtl');
+    editor.dir = 'ltr';
+    editor.wrap = 'off';
+    highlight.hidden = false;
+    gutter.hidden = false;
+    highlight.innerHTML = highlightJs(code);
+    highlight.scrollTop = editor.scrollTop;
+    highlight.scrollLeft = editor.scrollLeft;
+    gutter.scrollTop = editor.scrollTop;
+  } else {
+    editor.classList.add('is-plain-rtl');
+    editor.dir = 'rtl';
+    editor.wrap = 'soft';
+    highlight.hidden = true;
+    gutter.hidden = true;
+  }
   updateCursorPos();
 }
 
@@ -226,22 +358,39 @@ async function loadState({ keepSelection = true } = {}) {
   state.gemini = data.gemini;
   localStorage.setItem('js_squad_member', state.member);
 
-  const prog = await api(`/api/progress?member=${encodeURIComponent(state.member)}`).catch(() => null);
+  const [prog, squadRes, guidesRes] = await Promise.all([
+    api(`/api/progress?member=${encodeURIComponent(state.member)}`).catch(() => null),
+    api('/api/squad-progress').catch(() => null),
+    state.guides.length ? Promise.resolve(null) : api('/api/guides').catch(() => null),
+  ]);
+
   if (prog?.ok) {
     state.progress = {
       completedTopics: prog.completedTopics || [],
       passedQuizzes: prog.passedQuizzes || {},
+      passedChallenges: prog.passedChallenges || [],
     };
+    for (const chId of state.progress.passedChallenges) {
+      state.passedIds.add(`${state.member}:${chId}`);
+    }
+  }
+  if (squadRes?.ok) {
+    state.squadProgress = squadRes.squad || [];
+  }
+  if (guidesRes?.ok) {
+    state.guides = guidesRes.guides || [];
   }
 
   renderTopbar();
   renderMentorSetupState();
   renderChallengeList();
   renderRoadmapSidebar();
+  renderGuidesList();
   renderPersonalLists();
 
   if (state.tab === 'arena') {
     el('roadmapView').hidden = true;
+    el('guideView').hidden = true;
     const targetId =
       keepSelection && state.activeChallengeId && state.challenges.some((c) => c.id === state.activeChallengeId)
         ? state.activeChallengeId
@@ -250,10 +399,17 @@ async function loadState({ keepSelection = true } = {}) {
   } else if (state.tab === 'roadmap') {
     el('challengeIntroView').hidden = true;
     el('codingView').hidden = true;
-    el('roadmapView').hidden = false;
-    renderRoadmapStage(state.activeStageId);
+    if (state.activeGuide) {
+      el('roadmapView').hidden = true;
+      el('guideView').hidden = false;
+    } else {
+      el('guideView').hidden = true;
+      el('roadmapView').hidden = false;
+      renderRoadmapStage(state.activeStageId);
+    }
   } else {
     el('roadmapView').hidden = true;
+    el('guideView').hidden = true;
     const targetFile =
       keepSelection && state.activeFile && state.activeFile.category !== 'challenges'
         ? state.activeFile
@@ -387,10 +543,11 @@ function renderPersonalLists() {
 async function selectChallenge(challengeId) {
   state.activeChallengeId = challengeId;
   state.revealedHints = 0;
+  state.notePreviewOpen = false;
   const ch = state.challenges.find((c) => c.id === challengeId);
   if (!ch) return;
 
-  const { bullets, diagram } = parseChallengeReadme(ch.readme);
+  const { story, bullets, diagram } = parseChallengeReadme(ch.readme);
   const bulletsHtml = bullets.length ? `<ul>${bullets.map((b) => `<li>${renderSimpleMarkdown(b)}</li>`).join('')}</ul>` : '';
 
   if (!ch.grabbed) {
@@ -399,7 +556,7 @@ async function selectChallenge(challengeId) {
     el('introLevel').textContent = LEVEL_LABELS[ch.level] || ch.level;
     el('introExports').textContent = `export: ${(ch.exports || []).join(', ')}`;
     el('introTitle').textContent = ch.titleAr || ch.title;
-    el('introSummary').textContent = ch.summaryAr || '';
+    el('introSummary').innerHTML = inlineMd(story || ch.summaryAr || '');
     el('introBullets').innerHTML = bulletsHtml;
     el('introDiagramWrap').hidden = !diagram;
     el('introDiagram').textContent = diagram;
@@ -411,11 +568,24 @@ async function selectChallenge(challengeId) {
 
   el('challengeIntroView').hidden = true;
   el('codingView').hidden = false;
+  el('notePreview').hidden = true;
+  el('editorScrollWrap').hidden = false;
+  el('peerPanel').hidden = true;
+
   el('activeTitle').textContent = ch.titleAr || ch.title;
   el('activeFilePath').textContent = `squad/${state.member}/challenges/${ch.id}.js`;
   el('toggleBriefBtn').hidden = false;
+  el('togglePeerBtn').hidden = false;
+  el('resetStarterBtn').hidden = false;
+  el('deleteFileBtn').hidden = true;
   el('challengeBrief').hidden = true;
 
+  if (story) {
+    el('challengeStory').hidden = false;
+    el('challengeStory').innerHTML = inlineMd(story);
+  } else {
+    el('challengeStory').hidden = true;
+  }
   el('challengeSummary').textContent = ch.summaryAr || '';
   el('challengeDetails').innerHTML = bulletsHtml;
   el('challengeDiagramWrap').hidden = !diagram;
@@ -442,15 +612,23 @@ async function selectChallenge(challengeId) {
 
 async function openPersonalFile(category, name) {
   state.activeFile = { category, name };
+  state.notePreviewOpen = false;
   el('challengeIntroView').hidden = true;
   el('codingView').hidden = false;
+  el('notePreview').hidden = true;
+  el('editorScrollWrap').hidden = false;
+  el('peerPanel').hidden = true;
+
   el('toggleBriefBtn').hidden = true;
+  el('togglePeerBtn').hidden = true;
+  el('resetStarterBtn').hidden = true;
+  el('deleteFileBtn').hidden = false;
   el('challengeBrief').hidden = true;
 
   el('activeTitle').textContent = name;
   el('activeFilePath').textContent = `squad/${state.member}/${category}/${name}`;
-  el('primaryRunBtn').disabled = category !== 'playground';
-  el('primaryRunLabel').textContent = category === 'playground' ? 'تشغيل' : 'ملخص';
+  el('primaryRunBtn').disabled = false;
+  el('primaryRunLabel').textContent = category === 'playground' ? 'تشغيل' : 'معاينة';
 
   const fileRes = await api(
     `/api/file?member=${encodeURIComponent(state.member)}&category=${encodeURIComponent(category)}&name=${encodeURIComponent(name)}`
@@ -462,7 +640,7 @@ async function openPersonalFile(category, name) {
     'جاهز',
     category === 'playground'
       ? 'اضغط Ctrl+Enter لتشغيل الملف في Node.js.'
-      : 'ملف ملخصات Markdown — اضغط Ctrl+S للحفظ.',
+      : 'ملف ملخصات Markdown — اضغط "معاينة" للقراءة أو Ctrl+S للحفظ.',
     'neutral',
     'rtl'
   );
@@ -560,6 +738,21 @@ async function runPrimaryAction() {
     return;
   }
 
+  if (state.activeFile?.category === 'notes') {
+    state.notePreviewOpen = !state.notePreviewOpen;
+    if (state.notePreviewOpen) {
+      el('notePreview').innerHTML = renderMarkdownDocument(el('codeEditor').value);
+      el('notePreview').hidden = false;
+      el('editorScrollWrap').hidden = true;
+      el('primaryRunLabel').textContent = 'تحرير';
+    } else {
+      el('notePreview').hidden = true;
+      el('editorScrollWrap').hidden = false;
+      el('primaryRunLabel').textContent = 'معاينة';
+    }
+    return;
+  }
+
   if (state.activeFile?.category === 'playground') {
     setConsoleExpanded(true);
     setOutput('جاري التشغيل...', 'Executing in Node.js...', 'neutral', 'ltr');
@@ -600,13 +793,67 @@ async function saveProgress() {
       passedQuizzes: state.progress.passedQuizzes,
     }),
   });
-  if (res.ok) refreshGitBadge();
+  if (res.ok) {
+    refreshGitBadge();
+    const squadRes = await api('/api/squad-progress').catch(() => null);
+    if (squadRes?.ok) {
+      state.squadProgress = squadRes.squad || [];
+      renderSquadStrip();
+    }
+  }
+}
+
+function renderSquadStrip() {
+  const strip = el('squadProgressStrip');
+  if (!strip) return;
+  strip.innerHTML = '';
+  const totalTopics = JS_ROADMAP.reduce((s, st) => s + st.topics.length, 0);
+  for (const row of state.squadProgress) {
+    const chip = document.createElement('div');
+    chip.className = `squad-chip ${row.member === state.member ? 'is-me' : ''}`;
+    chip.innerHTML = `
+      <strong>${escapeHtml(MEMBER_LABELS[row.member] || row.member)}</strong>
+      <span>${row.completedTopicsCount}/${totalTopics} درس</span>
+      <span>·</span>
+      <span>${(row.passedChallenges || []).length}/${state.challenges.length} تحدي</span>
+    `;
+    strip.appendChild(chip);
+  }
+}
+
+function renderGuidesList() {
+  const list = el('guidesList');
+  if (!list) return;
+  list.innerHTML = '';
+  for (const g of state.guides) {
+    const btn = document.createElement('button');
+    btn.type = 'button';
+    btn.className = `rail-item ${state.tab === 'roadmap' && state.activeGuide === g.slug ? 'is-selected' : ''}`;
+    btn.innerHTML = `<span class="rail-label">${escapeHtml(g.title)}</span>`;
+    btn.addEventListener('click', () => openGuide(g.slug));
+    list.appendChild(btn);
+  }
+}
+
+async function openGuide(slug) {
+  const res = await api(`/api/guide?name=${encodeURIComponent(slug)}`);
+  if (!res.ok) {
+    showToast(res.error || 'تعذر فتح الدليل');
+    return;
+  }
+  state.activeGuide = slug;
+  el('roadmapView').hidden = true;
+  el('guideView').hidden = false;
+  el('guideSlugLabel').textContent = `guides/${slug}.md`;
+  el('guideContent').innerHTML = renderMarkdownDocument(res.content);
+  renderRoadmapSidebar();
+  renderGuidesList();
 }
 
 function getMomentumMessage(doneCount, totalCount) {
   if (doneCount === 0) return 'ابدأ بأول موضوع في المرحلة الأولى — كل مهندس كبير بدأ من هنا!';
-  if (doneCount < 8) return `بداية جامدة يا ${MEMBER_LABELS[state.member] || state.member}! الاستمرارية أهم من السرعة.`;
-  if (doneCount < 18) return 'إنت كده دخلت في الجد! كمّل بنفس الرتم وهتفرق معاك جدًا.';
+  if (doneCount < 10) return `بداية جامدة يا ${MEMBER_LABELS[state.member] || state.member}! الاستمرارية أهم من السرعة.`;
+  if (doneCount < 20) return 'إنت كده دخلت في الجد! كمّل بنفس الرتم وهتفرق معاك جدًا.';
   if (doneCount < totalCount) return 'قربت تقفّل الخريطة كلها — فاضل تكة وتبقى جاهز لمشاريع حقيقية!';
   return 'قفّلت خريطة JavaScript بالكامل! عاش يا بطل!';
 }
@@ -624,7 +871,7 @@ function renderRoadmapSidebar() {
     const allDone = stageDone === st.topics.length;
     const btn = document.createElement('button');
     btn.type = 'button';
-    btn.className = `rail-item ${state.tab === 'roadmap' && state.activeStageId === st.id ? 'is-selected' : ''}`;
+    btn.className = `rail-item ${state.tab === 'roadmap' && !state.activeGuide && state.activeStageId === st.id ? 'is-selected' : ''}`;
     btn.innerHTML = `
       <span class="rail-item-main">
         <span class="rail-num">${st.number}</span>
@@ -634,8 +881,12 @@ function renderRoadmapSidebar() {
     `;
     if (allDone) btn.querySelector('.mono-meta').style.color = 'var(--ok)';
     btn.addEventListener('click', () => {
+      state.activeGuide = null;
       state.activeStageId = st.id;
+      el('guideView').hidden = true;
+      el('roadmapView').hidden = false;
       renderRoadmapSidebar();
+      renderGuidesList();
       renderRoadmapStage(st.id);
     });
     list.appendChild(btn);
@@ -654,6 +905,7 @@ function renderRoadmapStage(stageId) {
   el('momentumLine').textContent = getMomentumMessage(doneSet.size, totalTopics);
   el('momentumStats').textContent = `${doneSet.size} / ${totalTopics} موضوع · ${passedQuizzesCount} / ${JS_ROADMAP.length} امتحانات`;
   el('roadmapBarFill').style.width = `${pct}%`;
+  renderSquadStrip();
 
   el('rmStageSubtitle').textContent = `المرحلة ${st.number} · ${st.subtitle}`;
   el('rmStageTitle').textContent = st.title;
@@ -661,18 +913,24 @@ function renderRoadmapStage(stageId) {
   el('rmDiagramTitle').textContent = st.diagramTitle;
   el('rmDiagramSvg').innerHTML = st.diagramSvg;
 
-  // Topics checklist
+  // Interactive Accordion Micro-Lessons
   const topicsEl = el('rmTopicsList');
   topicsEl.innerHTML = '';
   for (const topic of st.topics) {
     const checked = doneSet.has(topic.id);
-    const label = document.createElement('label');
-    label.className = `topic-row ${checked ? 'is-done' : ''}`;
-    label.innerHTML = `
-      <input class="topic-check" type="checkbox" ${checked ? 'checked' : ''} />
-      <span class="topic-text">${escapeHtml(topic.title)}</span>
-    `;
-    label.querySelector('input').addEventListener('change', async (e) => {
+    const isOpen = state.openTopics.has(topic.id);
+    const card = document.createElement('div');
+    card.className = `topic-card ${checked ? 'is-done' : ''} ${isOpen ? 'is-open' : ''}`;
+
+    const head = document.createElement('div');
+    head.className = 'topic-head';
+
+    const checkbox = document.createElement('input');
+    checkbox.type = 'checkbox';
+    checkbox.className = 'topic-check';
+    checkbox.checked = checked;
+    checkbox.setAttribute('aria-label', `تحديد ${topic.title} كمكتمل`);
+    checkbox.addEventListener('change', async (e) => {
       if (e.target.checked) {
         if (!state.progress.completedTopics.includes(topic.id)) state.progress.completedTopics.push(topic.id);
       } else {
@@ -682,7 +940,63 @@ function renderRoadmapStage(stageId) {
       renderRoadmapStage(st.id);
       await saveProgress();
     });
-    topicsEl.appendChild(label);
+
+    const toggle = document.createElement('button');
+    toggle.type = 'button';
+    toggle.className = 'topic-toggle';
+    toggle.setAttribute('aria-expanded', String(isOpen));
+    toggle.innerHTML = `
+      <span class="topic-text">${escapeHtml(topic.title)}</span>
+      <svg class="topic-chevron" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg>
+    `;
+    toggle.addEventListener('click', () => {
+      if (state.openTopics.has(topic.id)) state.openTopics.delete(topic.id);
+      else state.openTopics.add(topic.id);
+      renderRoadmapStage(st.id);
+    });
+
+    head.appendChild(checkbox);
+    head.appendChild(toggle);
+    card.appendChild(head);
+
+    if (isOpen) {
+      const drawer = document.createElement('div');
+      drawer.className = 'topic-drawer';
+      drawer.innerHTML = `
+        <p class="topic-explain">${escapeHtml(topic.explain)}</p>
+        <pre class="topic-code" dir="ltr"><code>${highlightJs(topic.code)}</code></pre>
+        <div class="topic-gotcha"><strong>مقلب شهير:</strong> ${escapeHtml(topic.gotcha)}</div>
+        <div class="topic-actions">
+          <button class="btn-quiet btn-xs js-try-lesson" type="button">جرّب المثال في Playground</button>
+          <button class="btn-quiet btn-xs js-ask-lesson" type="button">اسأل المرشد عنه</button>
+        </div>
+      `;
+      drawer.querySelector('.js-try-lesson').addEventListener('click', async () => {
+        const res = await api('/api/file/save', {
+          method: 'POST',
+          body: JSON.stringify({
+            member: state.member,
+            category: 'playground',
+            name: `lesson-${topic.id}.js`,
+            content: `// Lesson: ${topic.title}\n${topic.code}\n`,
+          }),
+        });
+        if (res.ok) {
+          state.activeFile = { category: 'playground', name: res.fileName };
+          showToast(`تم تجهيز ${res.fileName}`);
+          await switchTab('myspace');
+        }
+      });
+      drawer.querySelector('.js-ask-lesson').addEventListener('click', () => {
+        sendMentorPrompt(
+          `اشرحلي درس "${topic.title}" أكتر بمثال مصري واسألني سؤال سريع أتأكد إني فهمته.\nالكود:\n${topic.code}`,
+          'chat'
+        );
+      });
+      card.appendChild(drawer);
+    }
+
+    topicsEl.appendChild(card);
   }
 
   // Linked Arena challenges
@@ -730,9 +1044,17 @@ function renderRoadmapStage(stageId) {
     }
   };
 
-  // Interactive Quiz
+  // Interactive Quiz + Retake
   const savedScore = state.progress.passedQuizzes[st.id];
   const scoreBadge = el('rmQuizScore');
+  const picks = state.quizSelections[st.id] || {};
+  const hasPicks = Object.keys(picks).length > 0;
+  el('rmRetakeQuizBtn').hidden = !hasPicks && typeof savedScore !== 'number';
+  el('rmRetakeQuizBtn').onclick = () => {
+    state.quizSelections[st.id] = {};
+    renderRoadmapStage(st.id);
+  };
+
   if (typeof savedScore === 'number') {
     scoreBadge.textContent = `النتيجة: ${savedScore}/${st.quiz.length}`;
     scoreBadge.className = `result-badge ${savedScore >= 2 ? 'is-pass' : 'is-fail'}`;
@@ -743,7 +1065,6 @@ function renderRoadmapStage(stageId) {
 
   const quizEl = el('rmQuizList');
   quizEl.innerHTML = '';
-  const picks = state.quizSelections[st.id] || {};
   st.quiz.forEach((item, qIdx) => {
     const card = document.createElement('div');
     card.className = 'quiz-card';
@@ -951,6 +1272,120 @@ function wireEvents() {
 
   el('toggleBriefBtn').addEventListener('click', () => {
     el('challengeBrief').hidden = !el('challengeBrief').hidden;
+    if (!el('challengeBrief').hidden) el('peerPanel').hidden = true;
+  });
+
+  el('backToRoadmapBtn').addEventListener('click', () => {
+    state.activeGuide = null;
+    el('guideView').hidden = true;
+    el('roadmapView').hidden = false;
+    renderRoadmapSidebar();
+    renderGuidesList();
+    renderRoadmapStage(state.activeStageId);
+  });
+
+  // Peer Solutions Comparison (with Spoiler Guard)
+  const loadPeerSolution = async (peerMember) => {
+    const chId = state.activeChallengeId;
+    if (!chId) return;
+    const body = el('peerBody');
+    const res = await api(`/api/arena/peer?member=${encodeURIComponent(peerMember)}&challengeId=${encodeURIComponent(chId)}`);
+    if (!res.ok || !res.exists) {
+      body.innerHTML = `<p class="dialog-note">${escapeHtml(MEMBER_LABELS[peerMember] || peerMember)} لسه مبدأش التحدي ده.</p>`;
+      return;
+    }
+    body.innerHTML = `
+      <div class="dialog-note">اضغط كشف عشان تشوف حل ${escapeHtml(MEMBER_LABELS[peerMember] || peerMember)} (للمقارنة بعد ما تحاول بنفسك):</div>
+      <button id="revealPeerCodeBtn" class="btn-quiet btn-xs" type="button">كشف الكود</button>
+      <pre id="peerCodePre" class="peer-code" hidden><code>${highlightJs(res.content)}</code></pre>
+    `;
+    el('revealPeerCodeBtn').addEventListener('click', () => {
+      el('peerCodePre').hidden = false;
+      el('revealPeerCodeBtn').hidden = true;
+    });
+  };
+
+  el('togglePeerBtn').addEventListener('click', async () => {
+    const panel = el('peerPanel');
+    panel.hidden = !panel.hidden;
+    if (panel.hidden) return;
+    el('challengeBrief').hidden = true;
+
+    const others = state.members.filter((m) => m !== state.member);
+    const tabs = el('peerTabs');
+    tabs.innerHTML = '';
+    others.forEach((m, idx) => {
+      const b = document.createElement('button');
+      b.type = 'button';
+      b.className = `btn-quiet btn-xs ${idx === 0 ? 'is-selected' : ''}`;
+      b.textContent = MEMBER_LABELS[m] || m;
+      b.addEventListener('click', () => loadPeerSolution(m));
+      tabs.appendChild(b);
+    });
+    if (others[0]) await loadPeerSolution(others[0]);
+  });
+
+  el('closePeerBtn').addEventListener('click', () => {
+    el('peerPanel').hidden = true;
+  });
+
+  // 2-Click Inline Confirmation Helper (zero ugly window.confirm!)
+  const bindTwoClickAction = (btnId, defaultLabel, armedLabel, onConfirm) => {
+    let armed = false;
+    let timer = null;
+    const btn = el(btnId);
+    btn.addEventListener('click', async () => {
+      if (!armed) {
+        armed = true;
+        btn.textContent = armedLabel;
+        btn.classList.add('btn-confirm-arm');
+        timer = setTimeout(() => {
+          armed = false;
+          btn.textContent = defaultLabel;
+          btn.classList.remove('btn-confirm-arm');
+        }, 3000);
+        return;
+      }
+      clearTimeout(timer);
+      armed = false;
+      btn.textContent = defaultLabel;
+      btn.classList.remove('btn-confirm-arm');
+      await onConfirm();
+    });
+  };
+
+  bindTwoClickAction('resetStarterBtn', 'إعادة للبداية', 'متأكد؟ اضغط تاني', async () => {
+    if (!state.activeChallengeId) return;
+    const res = await api('/api/arena/grab', {
+      method: 'POST',
+      body: JSON.stringify({ member: state.member, challengeId: state.activeChallengeId, force: true }),
+    });
+    if (res.ok) {
+      el('codeEditor').value = res.content;
+      syncEditorView();
+      setDirty(false);
+      showToast('تمت إعادة التحدي لنقطة البداية');
+      refreshGitBadge();
+    }
+  });
+
+  bindTwoClickAction('deleteFileBtn', 'حذف', 'تأكيد الحذف؟', async () => {
+    if (!state.activeFile || state.activeFile.category === 'challenges') return;
+    const res = await api('/api/file/delete', {
+      method: 'POST',
+      body: JSON.stringify({
+        member: state.member,
+        category: state.activeFile.category,
+        name: state.activeFile.name,
+      }),
+    });
+    if (res.ok) {
+      showToast(`تم حذف ${res.deleted}`);
+      state.activeFile = null;
+      await loadState({ keepSelection: false });
+    } else {
+      showToast(res.error || 'تعذر الحذف');
+    }
   });
 
   el('toggleConsoleBtn').addEventListener('click', () => {
