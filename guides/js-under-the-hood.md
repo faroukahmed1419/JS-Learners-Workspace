@@ -16,31 +16,31 @@
 ```text
 Primitives (Copy by Value):            Objects / Arrays (Copy by Reference):
 let a = 10;                            const order1 = { price: 100 };
-let b = a;                             const order2 = order1; // نفس العنوان!
+let b = a;                             const order2 = order1; // Same reference!
 b = 20;                                order2.price = 50;
 
-[a: 10]   [b: 20]  <- منفصلين          order1 ──┐
-                                                ├──► { price: 50 }  <- الاتنين اتغيروا!
-                                       order2 ──┘
+[a: 10]   [b: 20]  (separate boxes)    order1 --+
+                                                +--> { price: 50 }  (both mutated!)
+                                       order2 --+
 
-الحل لما تحب تعمل نسخة نضيفة (Immutable Copy):
-const order2 = { ...order1, price: 50 };  // صندوق جديد تماماً!
+// Clean Immutable Copy (Spread Operator):
+const order3 = { ...order1, price: 50 };  // Brand-new box in Heap
 ```
 
 <div dir="rtl">
 
 ---
 
-## 2) مقلب `==` vs `===` والـ 6 Falsy Values 🎭
+## 2) مقلب المقارنة (`==` مقابل `===`) والقيم الـ 6 الفالسي 🎭
 
 دايمًا استخدم `===` عشان JS متقعدش تخمّن وتحوّل الأنواع من وراك (`"5" == 5` بتدي `true`، لكن `"5" === 5` بتدي `false`!).
 
-واحفظ القيم الـ **6** الوحيدة اللي بتتعامل كـ `false` في الـ `if`:
+القيم الـ **6** الوحيدة في اللغة اللي بتتعامل كـ `false` جوه `if` (وما عداها كله `Truthy`):
 </div>
 
 ```text
-Falsy (6 فقط):   false  |  0  |  ""  |  null  |  undefined  |  NaN
-Truthy (الباقي): "0"  |  "false"  |  []  |  {}  |  42  |  "hello"
+Falsy (only 6):  false  |  0  |  ""  |  null  |  undefined  |  NaN
+Truthy (all):    "0"    |  "false"  |  []  |  {}  |  42  |  "hello"
 ```
 
 <div dir="rtl">
@@ -61,21 +61,23 @@ Truthy (الباقي): "0"  |  "false"  |  []  |  {}  |  42  |  "hello"
 
 ## 4) الـ Event Loop ببساطة (مطعم الشاورما 🌯)
 
-JavaScript عندها **كاشير واحد بس (Single-Threaded Call Stack)** — بس ليه مبتوقفش لما تطلب بيانات من النت (`fetch` / `setTimeout`)؟
+JavaScript عندها **كاشير واحد بس (`Single-Threaded Call Stack`)** — طب إزاي مبتقفش لما تطلب بيانات من النت عبر `fetch` أو `setTimeout`؟
+
+الموضوع متقسم على 3 أماكن: الكاشير (`Call Stack`)، والمطبخ (`Web / Node APIs`)، وطابور التسليم (`Task Queue`).
 
 </div>
 
 ```text
-  [ Call Stack ]          [ Web APIs / Node ]          [ Task Queue ]
-  (الكاشير الواحد)         (المطبخ بيجهّز الطلب)        (طابور التسليم)
-        │                          │                          │
-  1. console.log("A")              │                          │
-  2. setTimeout(..., 0) ─────────► يستنى في المطبخ            │
-  3. console.log("C")              │                          │
-        │                          └──── جهّز الطلب ────────► () => log("B")
-        │                                                     │
-  4. الكاشير فاضي؟ ◄────────────── Event Loop يسحب ───────────┘
+  [ Call Stack ]          [ Web / Node APIs ]          [ Task Queue ]
+  (Single Cashier)        (Kitchen Prep / Timer)       (Delivery Line)
+        |                          |                          |
+  1. console.log("A")              |                          |
+  2. setTimeout(..., 0) ---------> waits in kitchen           |
+  3. console.log("C")              |                          |
+        |                          +---- ready! ------------> () => log("B")
+        |                                                     |
+  4. Stack empty? <-------------- Event Loop pulls -----------+
   5. console.log("B")
 
-  الناتج دايمًا:  A  ثم  C  ثم  B  !
+  Always prints in order:  A  ->  C  ->  B
 ```

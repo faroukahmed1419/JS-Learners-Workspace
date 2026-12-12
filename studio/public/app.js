@@ -200,8 +200,14 @@ function renderMarkdownDocument(md) {
   const blocks = [];
   const withPlaceholders = cleaned.replace(/```([a-z]*)\r?\n([\s\S]*?)```/g, (_, lang, code) => {
     const idx = blocks.length;
-    const inner = lang === 'js' || lang === 'javascript' ? highlightJs(code.trimEnd()) : escapeHtml(code.trimEnd());
-    blocks.push(`<pre dir="ltr"><code>${inner}</code></pre>`);
+    const isRtlPrompt =
+      (lang === '' || lang === 'text') && /[\u0600-\u06FF]/.test(code) && !/[│┌─└├►◄]/.test(code);
+    if (isRtlPrompt) {
+      blocks.push(`<pre class="prose-prompt" dir="rtl"><code>${escapeHtml(code.trimEnd())}</code></pre>`);
+    } else {
+      const inner = lang === 'js' || lang === 'javascript' ? highlightJs(code.trimEnd()) : escapeHtml(code.trimEnd());
+      blocks.push(`<pre dir="ltr"><code>${inner}</code></pre>`);
+    }
     return `\n@@CODE_${idx}@@\n`;
   });
 
@@ -628,7 +634,9 @@ async function selectChallenge(challengeId) {
   el('hintsBox').innerHTML = '';
   el('hintCounter').textContent = `0/${(ch.hints || []).length}`;
   el('primaryRunBtn').disabled = false;
+  el('primaryRunIcon').toggleAttribute('hidden', false);
   el('primaryRunLabel').textContent = 'فحص الحل';
+  el('consolePane').hidden = false;
 
   state.activeFile = { category: 'challenges', name: `${ch.id}.js` };
   const fileRes = await api(
@@ -657,10 +665,13 @@ async function openPersonalFile(category, name) {
   el('deleteFileBtn').hidden = false;
   el('challengeBrief').hidden = true;
 
+  const isNote = category === 'notes';
   el('activeTitle').textContent = name;
   el('activeFilePath').textContent = `squad/${state.member}/${category}/${name}`;
   el('primaryRunBtn').disabled = false;
-  el('primaryRunLabel').textContent = category === 'playground' ? 'تشغيل' : 'معاينة';
+  el('primaryRunIcon').toggleAttribute('hidden', isNote);
+  el('primaryRunLabel').textContent = isNote ? 'معاينة' : 'تشغيل';
+  el('consolePane').hidden = isNote;
 
   const fileRes = await api(
     `/api/file?member=${encodeURIComponent(state.member)}&category=${encodeURIComponent(category)}&name=${encodeURIComponent(name)}`
@@ -1781,7 +1792,8 @@ function wireEvents() {
 
   el('clearChatBtn').addEventListener('click', () => {
     state.chatHistory = [];
-    el('mentorMessages').innerHTML = '<div class="chat-msg is-mentor">صفحة جديدة! اسألني في أي وقت.</div>';
+    el('mentorMessages').innerHTML =
+      '<div class="chat-msg is-mentor"><div class="chat-sender">المرشد الذكي</div><div class="chat-body">صفحة جديدة! اسألني في أي وقت.</div></div>';
   });
 
   document.querySelectorAll('[data-close-dialog]').forEach((btn) => {

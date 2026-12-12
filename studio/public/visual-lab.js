@@ -20,7 +20,7 @@ export const VISUAL_LAB_SCENARIOS = [
           { title: 'Web / Node API', items: [] },
           { title: 'Microtasks (VIP)', items: [] },
           { title: 'Task Queue', items: [] },
-          { title: 'Console Output', tone: 'ok', items: ['1: Start'] },
+          { title: 'Console Output', tone: 'ok', fullWidth: true, items: ['1: Start'] },
         ],
         note: 'الخطوة 1: أي كود Sync بيدخل الـ Call Stack فوراً. console.log الأولى اشتغلت وطبعت "1: Start" على طول.',
       },
@@ -31,7 +31,7 @@ export const VISUAL_LAB_SCENARIOS = [
           { title: 'Web / Node API', tone: 'warn', items: ['Timer 0ms -> cb2'] },
           { title: 'Microtasks (VIP)', items: [] },
           { title: 'Task Queue', items: ['cb2: Timeout'] },
-          { title: 'Console Output', tone: 'ok', items: ['1: Start'] },
+          { title: 'Console Output', tone: 'ok', fullWidth: true, items: ['1: Start'] },
         ],
         note: 'الخطوة 2: setTimeout مش بيوقف التنفيذ! بيسيب الـ Callback للـ Timer API ولما يخلص (حتى لو 0ms) بينتقل لطابور الـ Task Queue يستنى دوره.',
       },
@@ -42,7 +42,7 @@ export const VISUAL_LAB_SCENARIOS = [
           { title: 'Web / Node API', items: [] },
           { title: 'Microtasks (VIP)', tone: 'warn', items: ['cb3: Microtask'] },
           { title: 'Task Queue', items: ['cb2: Timeout'] },
-          { title: 'Console Output', tone: 'ok', items: ['1: Start'] },
+          { title: 'Console Output', tone: 'ok', fullWidth: true, items: ['1: Start'] },
         ],
         note: 'الخطوة 3: Promise.resolve().then() بيدخل طابور VIP اسمه Microtasks Queue — أولويته أعلى من الـ Task Queue العادي.',
       },
@@ -53,7 +53,7 @@ export const VISUAL_LAB_SCENARIOS = [
           { title: 'Web / Node API', items: [] },
           { title: 'Microtasks (VIP)', tone: 'warn', items: ['cb3: Microtask'] },
           { title: 'Task Queue', items: ['cb2: Timeout'] },
-          { title: 'Console Output', tone: 'ok', items: ['1: Start', '4: End'] },
+          { title: 'Console Output', tone: 'ok', fullWidth: true, items: ['1: Start', '4: End'] },
         ],
         note: 'الخطوة 4: السطر الرابع Sync فطبع "4: End" وخرج، وكده الـ Call Stack فضي تماماً. دلوقتي يبدأ دور الـ Event Loop!',
       },
@@ -64,7 +64,7 @@ export const VISUAL_LAB_SCENARIOS = [
           { title: 'Web / Node API', items: [] },
           { title: 'Microtasks (VIP)', items: [] },
           { title: 'Task Queue', items: ['cb2: Timeout'] },
-          { title: 'Console Output', tone: 'ok', items: ['1: Start', '4: End', '3: Microtask'] },
+          { title: 'Console Output', tone: 'ok', fullWidth: true, items: ['1: Start', '4: End', '3: Microtask'] },
         ],
         note: 'الخطوة 5: قاعدة ذهبية — الـ Event Loop بيفضي طابور الـ Microtasks كله الأول قبل ما يبص على الـ Task Queue. فطبع "3: Microtask".',
       },
@@ -75,7 +75,7 @@ export const VISUAL_LAB_SCENARIOS = [
           { title: 'Web / Node API', items: [] },
           { title: 'Microtasks (VIP)', items: [] },
           { title: 'Task Queue', items: [] },
-          { title: 'Console Output', tone: 'ok', items: ['1: Start', '4: End', '3: Microtask', '2: Timeout'] },
+          { title: 'Console Output', tone: 'ok', fullWidth: true, items: ['1: Start', '4: End', '3: Microtask', '2: Timeout'] },
         ],
         note: 'الخطوة 6: أخيراً الـ Stack و الـ Microtasks الاتنين فاضيين! فالـ Event Loop سحب cb2 وشغلها فطبعت "2: Timeout".',
       },
@@ -130,7 +130,7 @@ export const VISUAL_LAB_SCENARIOS = [
       {
         line: 4,
         boxes: [
-          { title: 'Stack (Variables)', tone: 'accent', items: ['user1 -> @0x42', 'user2 -> @0x42 (same ref!)'] },
+          { title: 'Stack (Variables)', tone: 'accent', items: ['a = 10', 'b = 20', 'user1 -> @0x42', 'user2 -> @0x42 (same ref!)'] },
           { title: 'Heap (Objects)', tone: 'warn', items: ["@0x42: { name: 'Abokamal' }"] },
         ],
         note: 'الخطوة 5: user2 = user1 نسخت العنوان @0x42 مش الـ Object نفسه! دلوقتي الاتنين بيشاوروا على نفس البيت في الـ Heap.',
@@ -138,7 +138,7 @@ export const VISUAL_LAB_SCENARIOS = [
       {
         line: 5,
         boxes: [
-          { title: 'Stack (Variables)', tone: 'accent', items: ['user1 -> @0x42', 'user2 -> @0x42'] },
+          { title: 'Stack (Variables)', tone: 'accent', items: ['a = 10', 'b = 20', 'user1 -> @0x42', 'user2 -> @0x42'] },
           { title: 'Heap (Objects)', tone: 'ok', items: ["@0x42: { name: 'Basel' }  // user1.name === 'Basel'!"] },
         ],
         note: 'الخطوة 6: تعديل user2.name عدّل البيت @0x42 نفسه، فـ user1.name بقى "Basel" هو كمان! الحل لو عايز نسخة مستقلة: {...user1} أو structuredClone.',
@@ -246,7 +246,6 @@ export function mountVisualLab(containerEl, initialScenarioId = 'event-loop') {
     containerEl.innerHTML = `
       <header class="vlab-header">
         <div>
-          <p class="eyebrow">تحت الكبوت — محاكاة حيّة</p>
           <h1>${escapeHtml(scenario.title)}</h1>
           <p class="lead">${escapeHtml(scenario.subtitle)}</p>
         </div>
@@ -291,7 +290,7 @@ export function mountVisualLab(containerEl, initialScenarioId = 'event-loop') {
           ${step.boxes
             .map(
               (box) => `
-              <div class="vlab-box ${box.tone ? `tone-${box.tone}` : ''}" dir="ltr">
+              <div class="vlab-box ${box.tone ? `tone-${box.tone}` : ''} ${box.fullWidth ? 'is-wide' : ''}" dir="ltr">
                 <div class="vlab-box-title">${escapeHtml(box.title)}</div>
                 <div class="vlab-box-items">
                   ${
@@ -308,7 +307,7 @@ export function mountVisualLab(containerEl, initialScenarioId = 'event-loop') {
       </div>
 
       <div class="vlab-narration" role="status" aria-live="polite">
-        <span class="eyebrow">اللي بيحصل دلوقتي</span>
+        <strong class="vlab-note-label">اللي بيحصل دلوقتي</strong>
         <p>${escapeHtml(step.note)}</p>
       </div>
     `;
