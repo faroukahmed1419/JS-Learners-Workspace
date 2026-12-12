@@ -52,6 +52,17 @@ const state = {
 
 const el = (id) => document.getElementById(id);
 
+function normalizeSearch(str) {
+  return String(str || '')
+    .toLowerCase()
+    .replace(/[\u064B-\u065F\u0670\u0640]/g, '')
+    .replace(/[أإآٱ]/g, 'ا')
+    .replace(/ة/g, 'ه')
+    .replace(/ى/g, 'ي')
+    .replace(/\s+/g, ' ')
+    .trim();
+}
+
 function showToast(msg) {
   const toast = el('toast');
   toast.textContent = msg;
@@ -1005,6 +1016,7 @@ function renderRoadmapStage(stageId) {
     const isOpen = state.openTopics.has(topic.id);
     const card = document.createElement('div');
     card.className = `topic-card ${checked ? 'is-done' : ''} ${isOpen ? 'is-open' : ''}`;
+    card.dataset.topicId = topic.id;
 
     const head = document.createElement('div');
     head.className = 'topic-head';
@@ -1533,7 +1545,7 @@ function wireEvents() {
       syncEditorView();
       return;
     }
-    if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 's') {
+    if ((e.ctrlKey || e.metaKey) && (e.code === 'KeyS' || e.key.toLowerCase() === 's')) {
       e.preventDefault();
       await saveCurrentFile();
       return;
@@ -1893,55 +1905,91 @@ function wireEvents() {
     const items = [];
     for (const ch of state.challenges) {
       items.push({
+        group: 'التحديات',
         kind: 'تحدي',
         label: `${ch.id.slice(0, 2)} · ${ch.titleAr || ch.title}`,
-        keywords: `${ch.id} ${ch.title} ${ch.titleAr || ''} ${ch.level}`,
+        sub: ch.summaryAr || LEVEL_LABELS[ch.level] || ch.level,
+        keywords: `${ch.id} ${ch.title} ${ch.titleAr || ''} ${ch.summaryAr || ''} ${(ch.exports || []).join(' ')} ${ch.level}`,
         run: async () => {
           state.activeChallengeId = ch.id;
-          await switchTab('arena');
+          if (state.tab === 'arena') await selectChallenge(ch.id);
+          else await switchTab('arena');
         },
       });
     }
     for (const sc of VISUAL_LAB_SCENARIOS) {
       items.push({
+        group: 'المختبر البصري',
         kind: 'مختبر بصري',
         label: sc.label,
-        keywords: `${sc.id} ${sc.label} ${sc.title} visual lab`,
+        sub: sc.title,
+        keywords: `${sc.id} ${sc.label} ${sc.title} ${sc.subtitle} visual lab محاكاة تحت الكبوت`,
         run: () => openVisualLab(sc.id),
       });
     }
     for (const st of JS_ROADMAP) {
       items.push({
+        group: 'خريطة JS',
         kind: 'مرحلة',
         label: `${st.number} · ${st.title}`,
-        keywords: `${st.title} ${st.subtitle} ${st.id}`,
+        sub: st.subtitle,
+        keywords: `${st.title} ${st.subtitle} ${st.summary} ${st.id}`,
         run: async () => {
           state.isVisualLabActive = false;
           state.activeGuide = null;
           state.activeStageId = st.id;
-          await switchTab('roadmap');
+          destroyVisualLab();
+          if (state.tab === 'roadmap') {
+            el('visualLabView').hidden = true;
+            el('guideView').hidden = true;
+            el('roadmapView').hidden = false;
+            renderRoadmapSidebar();
+            renderGuidesList();
+            renderRoadmapStage(st.id);
+          } else {
+            await switchTab('roadmap');
+          }
         },
       });
       for (const topic of st.topics) {
         items.push({
+          group: 'دروس الخريطة',
           kind: 'درس',
           label: topic.title,
-          keywords: `${topic.title} ${topic.id} ${st.title}`,
+          sub: `${st.number} · ${st.title}`,
+          keywords: `${topic.title} ${topic.id} ${topic.explain} ${topic.gotcha} ${topic.code} ${st.title}`,
           run: async () => {
             state.isVisualLabActive = false;
             state.activeGuide = null;
             state.activeStageId = st.id;
             state.openTopics.add(topic.id);
-            await switchTab('roadmap');
+            destroyVisualLab();
+            if (state.tab === 'roadmap') {
+              el('visualLabView').hidden = true;
+              el('guideView').hidden = true;
+              el('roadmapView').hidden = false;
+              renderRoadmapSidebar();
+              renderGuidesList();
+              renderRoadmapStage(st.id);
+            } else {
+              await switchTab('roadmap');
+            }
+            requestAnimationFrame(() => {
+              document
+                .querySelector(`.topic-card[data-topic-id="${CSS.escape(topic.id)}"]`)
+                ?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+            });
           },
         });
       }
     }
     for (const g of state.guides) {
       items.push({
+        group: 'المكتبة والمراجع',
         kind: 'دليل',
         label: g.title,
-        keywords: `${g.title} ${g.slug}`,
+        sub: `guides/${g.slug}.md`,
+        keywords: `${g.title} ${g.slug} دليل مرجع guide`,
         run: async () => {
           if (state.tab !== 'roadmap') await switchTab('roadmap');
           await openGuide(g.slug);
@@ -1950,75 +1998,163 @@ function wireEvents() {
     }
     for (const name of state.files.playground || []) {
       items.push({
+        group: 'مساحتي',
         kind: 'Playground',
         label: name,
-        keywords: `${name} playground`,
+        dir: 'ltr',
+        sub: `squad/${state.member}/playground/${name}`,
+        keywords: `${name} playground كود`,
         run: async () => {
           state.activeFile = { category: 'playground', name };
-          await switchTab('myspace');
+          if (state.tab === 'myspace') await openPersonalFile('playground', name);
+          else await switchTab('myspace');
         },
       });
     }
     for (const name of state.files.notes || []) {
       items.push({
+        group: 'مساحتي',
         kind: 'ملخص',
         label: name,
-        keywords: `${name} notes`,
+        dir: 'ltr',
+        sub: `squad/${state.member}/notes/${name}`,
+        keywords: `${name} notes ملخص`,
         run: async () => {
           state.activeFile = { category: 'notes', name };
-          await switchTab('myspace');
+          if (state.tab === 'myspace') await openPersonalFile('notes', name);
+          else await switchTab('myspace');
         },
       });
     }
     items.push(
       {
+        group: 'أوامر سريعة',
         kind: 'أمر',
         label: 'فتح / إغلاق المرشد الذكي',
-        keywords: 'mentor ai gemini مرشد',
+        keywords: 'mentor ai gemini مرشد ذكي',
         run: () => setMentorOpen(el('mentorDrawer').hidden),
       },
       {
+        group: 'أوامر سريعة',
         kind: 'أمر',
         label: 'Git Sync — رفع وسحب الشغل',
-        keywords: 'git sync push pull',
+        keywords: 'git sync push pull رفع سحب',
         run: () => el('openSyncBtn').click(),
       },
       {
+        group: 'أوامر سريعة',
         kind: 'أمر',
         label: 'تبديل المظهر (داكن / فاتح)',
-        keywords: 'theme dark light مظهر',
+        keywords: 'theme dark light مظهر داكن فاتح',
         run: () => el('themeToggleBtn').click(),
       }
     );
     return items;
   };
 
+  const runCommandItem = async (item) => {
+    if (!item) return;
+    el('cmdPalette').close();
+    if (state.dirty) await saveCurrentFile({ silent: true });
+    await item.run();
+  };
+
+  const updateCmdSelection = (nextIndex) => {
+    const count = state.cmdItemsCache.length;
+    if (count === 0) return;
+    state.cmdSelectedIndex = ((nextIndex % count) + count) % count;
+    const buttons = el('cmdResults').querySelectorAll('.cmd-item');
+    buttons.forEach((btn, idx) => {
+      const selected = idx === state.cmdSelectedIndex;
+      btn.classList.toggle('is-selected', selected);
+      btn.setAttribute('aria-selected', String(selected));
+      if (selected) btn.scrollIntoView({ block: 'nearest' });
+    });
+  };
+
   const renderCmdResults = (query) => {
-    const q = query.trim().toLowerCase();
+    const normQuery = normalizeSearch(query);
+    const clearBtn = el('cmdClearBtn');
+    if (clearBtn) clearBtn.hidden = !query.trim();
+
     const all = buildCommandItems();
-    const filtered = q
-      ? all.filter((it) => it.label.toLowerCase().includes(q) || it.keywords.toLowerCase().includes(q))
-      : all;
-    state.cmdItemsCache = filtered.slice(0, 14);
+    let results = [];
+    if (!normQuery) {
+      const pick = (group, max) => all.filter((it) => it.group === group).slice(0, max);
+      results = [
+        ...pick('المختبر البصري', 3),
+        ...pick('التحديات', 5),
+        ...pick('خريطة JS', 4),
+        ...pick('المكتبة والمراجع', 4),
+        ...pick('مساحتي', 4),
+        ...pick('أوامر سريعة', 3),
+      ];
+    } else {
+      const tokens = normQuery.split(' ').filter(Boolean);
+      const scored = [];
+      for (const it of all) {
+        const normLabel = normalizeSearch(it.label);
+        const normSub = normalizeSearch(it.sub);
+        const normKw = normalizeSearch(it.keywords);
+        const normKind = normalizeSearch(it.kind);
+        const haystack = `${normLabel} ${normSub} ${normKw} ${normKind}`;
+        if (!tokens.every((t) => haystack.includes(t))) continue;
+        let score = 0;
+        if (normLabel.startsWith(normQuery)) score = 3;
+        else if (normLabel.includes(normQuery)) score = 2;
+        else if (tokens.every((t) => normLabel.includes(t))) score = 1;
+        scored.push({ it, score });
+      }
+      scored.sort((a, b) => b.score - a.score);
+      results = scored.slice(0, 24).map((s) => s.it);
+    }
+
+    state.cmdItemsCache = results;
     if (state.cmdSelectedIndex >= state.cmdItemsCache.length) state.cmdSelectedIndex = 0;
+
+    const countEl = el('cmdCount');
+    if (countEl) {
+      countEl.textContent =
+        state.cmdItemsCache.length === 0
+          ? 'مفيش نتائج'
+          : normQuery
+            ? `${state.cmdItemsCache.length} نتيجة`
+            : `اقتراحات سريعة (${state.cmdItemsCache.length})`;
+    }
 
     const listEl = el('cmdResults');
     listEl.innerHTML = '';
     if (state.cmdItemsCache.length === 0) {
-      listEl.innerHTML = '<div class="cmd-empty">مفيش نتائج مطابقة.</div>';
+      listEl.innerHTML = '<div class="cmd-empty">مفيش نتائج مطابقة — جرّب كلمة تانية (زي Closure أو Async أو فاتورة).</div>';
       return;
     }
+
+    let lastGroup = null;
     state.cmdItemsCache.forEach((item, idx) => {
+      if (!normQuery && item.group !== lastGroup) {
+        lastGroup = item.group;
+        const header = document.createElement('div');
+        header.className = 'cmd-group-label';
+        header.textContent = item.group;
+        listEl.appendChild(header);
+      }
+
       const btn = document.createElement('button');
       btn.type = 'button';
       btn.role = 'option';
       btn.setAttribute('aria-selected', String(idx === state.cmdSelectedIndex));
       btn.className = `cmd-item ${idx === state.cmdSelectedIndex ? 'is-selected' : ''}`;
-      btn.innerHTML = `<span>${escapeHtml(item.label)}</span><span class="cmd-kind">${escapeHtml(item.kind)}</span>`;
-      btn.addEventListener('click', async () => {
-        el('cmdPalette').close();
-        await item.run();
+      btn.innerHTML = `
+        <span class="cmd-item-main">
+          <span class="cmd-item-title"${item.dir === 'ltr' ? ' dir="ltr"' : ''}>${escapeHtml(item.label)}</span>
+          ${item.sub ? `<span class="cmd-item-sub"${item.dir === 'ltr' ? ' dir="ltr"' : ''}>${escapeHtml(item.sub)}</span>` : ''}
+        </span>
+        <span class="cmd-kind">${escapeHtml(item.kind)}</span>
+      `;
+      btn.addEventListener('pointerenter', () => {
+        if (state.cmdSelectedIndex !== idx) updateCmdSelection(idx);
       });
+      btn.addEventListener('click', () => runCommandItem(item));
       listEl.appendChild(btn);
     });
   };
@@ -2027,6 +2163,7 @@ function wireEvents() {
     const dialog = el('cmdPalette');
     const input = el('cmdInput');
     if (!dialog || !input) return;
+    if (document.activeElement === el('openCmdBtn')) el('openCmdBtn').blur();
     state.cmdSelectedIndex = 0;
     input.value = '';
     renderCmdResults('');
@@ -2035,6 +2172,20 @@ function wireEvents() {
   };
 
   el('openCmdBtn')?.addEventListener('click', openCommandPalette);
+  el('cmdCloseBtn')?.addEventListener('click', () => el('cmdPalette')?.close());
+  el('cmdClearBtn')?.addEventListener('click', () => {
+    const input = el('cmdInput');
+    if (!input) return;
+    input.value = '';
+    state.cmdSelectedIndex = 0;
+    renderCmdResults('');
+    input.focus();
+  });
+  for (const dialogId of ['cmdPalette', 'syncDialog']) {
+    el(dialogId)?.addEventListener('click', (e) => {
+      if (e.target === e.currentTarget) e.currentTarget.close();
+    });
+  }
   el('cmdInput')?.addEventListener('input', (e) => {
     state.cmdSelectedIndex = 0;
     renderCmdResults(e.target.value);
@@ -2043,21 +2194,19 @@ function wireEvents() {
     const count = state.cmdItemsCache.length;
     if (e.key === 'ArrowDown' && count > 0) {
       e.preventDefault();
-      state.cmdSelectedIndex = (state.cmdSelectedIndex + 1) % count;
-      renderCmdResults(e.target.value);
+      updateCmdSelection(state.cmdSelectedIndex + 1);
     } else if (e.key === 'ArrowUp' && count > 0) {
       e.preventDefault();
-      state.cmdSelectedIndex = (state.cmdSelectedIndex - 1 + count) % count;
-      renderCmdResults(e.target.value);
+      updateCmdSelection(state.cmdSelectedIndex - 1);
     } else if (e.key === 'Enter' && count > 0) {
       e.preventDefault();
+      e.stopPropagation();
       const chosen = state.cmdItemsCache[state.cmdSelectedIndex] || state.cmdItemsCache[0];
-      el('cmdPalette').close();
-      if (chosen) await chosen.run();
+      await runCommandItem(chosen);
     }
   });
   document.addEventListener('keydown', (e) => {
-    if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'k') {
+    if ((e.ctrlKey || e.metaKey) && (e.code === 'KeyK' || e.key.toLowerCase() === 'k')) {
       e.preventDefault();
       const dialog = el('cmdPalette');
       if (dialog?.open) dialog.close();

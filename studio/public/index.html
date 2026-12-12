@@ -434,13 +434,20 @@
 
   <!-- Dialog: Command Palette (Ctrl+K) -->
   <dialog id="cmdPalette" class="cmd-dialog" aria-labelledby="cmdTitle">
-    <h2 id="cmdTitle" class="sr-only">الانتقال السريع</h2>
-    <div class="cmd-input-wrap">
-      <svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>
-      <input id="cmdInput" type="text" autocomplete="off" placeholder="اكتب اسم تحدي، درس، دليل، ملف أو أمر..." />
-      <kbd class="kbd" dir="ltr">Esc</kbd>
+    <div class="cmd-shell">
+      <h2 id="cmdTitle" class="sr-only">الانتقال السريع</h2>
+      <div class="cmd-input-wrap">
+        <svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>
+        <input id="cmdInput" type="text" autocomplete="off" spellcheck="false" placeholder="ابحث عن تحدي، درس، مفهوم JS، دليل، ملف أو أمر..." />
+        <button id="cmdClearBtn" class="cmd-clear-btn" type="button" aria-label="مسح البحث" hidden>✕</button>
+        <button id="cmdCloseBtn" class="cmd-esc-btn" type="button" aria-label="إغلاق البحث"><kbd class="kbd" dir="ltr">Esc</kbd></button>
+      </div>
+      <div id="cmdResults" class="cmd-list" role="listbox" aria-label="نتائج البحث"></div>
+      <div class="cmd-footer">
+        <span id="cmdCount" class="mono-meta"></span>
+        <span class="cmd-hints">↑↓ للتنقل · Enter للفتح · Esc للإغلاق</span>
+      </div>
     </div>
-    <div id="cmdResults" class="cmd-list" role="listbox" aria-label="نتائج البحث"></div>
   </dialog>
 
   <div id="toast" class="toast" role="status" aria-live="polite" hidden></div>
