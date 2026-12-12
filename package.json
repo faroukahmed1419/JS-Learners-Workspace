@@ -1,0 +1,18 @@
+{
+  "name": "js-learners-workspace",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "description": "A fun, Bits & Pixels-inspired JavaScript study workspace and local studio for Abo Kamal, Farouk, and Basel.",
+  "engines": {
+    "node": ">=18.0.0"
+  },
+  "scripts": {
+    "studio": "node studio/server.mjs",
+    "arena": "node scripts/arena.mjs list",
+    "grab": "node scripts/arena.mjs grab",
+    "check": "node scripts/arena.mjs check",
+    "doctor": "node scripts/arena.mjs doctor",
+    "test:workspace": "node --test scripts/arena.test.mjs scripts/studio.test.mjs"
+  }
+}

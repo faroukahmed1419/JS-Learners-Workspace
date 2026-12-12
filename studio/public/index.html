@@ -1,0 +1,240 @@
+<!doctype html>
+<html lang="ar" dir="rtl" data-theme="dark">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>JS Squad Studio — مقر مذاكرة جافا سكريبت</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link
+    href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans+Arabic:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600&display=swap"
+    rel="stylesheet"
+  />
+  <link rel="stylesheet" href="/styles.css" />
+</head>
+<body>
+  <header class="topbar" role="banner">
+    <div class="topbar-brand">
+      <span class="brand-mark" aria-hidden="true">JS</span>
+      <div class="brand-copy">
+        <h1 class="brand-title">JS Squad Studio</h1>
+        <span class="brand-sub" id="branchBadge">جاري الفحص...</span>
+      </div>
+    </div>
+
+    <nav class="mode-tabs" role="tablist" aria-label="أقسام الاستوديو">
+      <button class="tab-btn is-active" role="tab" aria-selected="true" data-tab="arena">
+        <svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 9H4.5a2.5 2.5 0 0 1 0-5H6"/><path d="M18 9h1.5a2.5 2.5 0 0 0 0-5H18"/><path d="M4 22h16"/><path d="M10 14.66V17c0 .55-.47.98-.97 1.21C7.85 18.75 7 20.24 7 22"/><path d="M14 14.66V17c0 .55.47.98.97 1.21C16.15 18.75 17 20.24 17 22"/><path d="M18 2H6v7a6 6 0 0 0 12 0V2Z"/></svg>
+        <span>حلبة التحديات</span>
+      </button>
+      <button class="tab-btn" role="tab" aria-selected="false" data-tab="myspace">
+        <svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="16 18 22 12 16 6"/><polyline points="8 6 2 12 8 18"/></svg>
+        <span>مساحتي الحرة</span>
+      </button>
+    </nav>
+
+    <div class="topbar-actions">
+      <label class="member-picker" for="memberSelect">
+        <span class="sr-only">اختيار العضو</span>
+        <select id="memberSelect" aria-label="اختيار العضو"></select>
+      </label>
+
+      <button id="pullBtn" class="btn btn-ghost" type="button" title="سحب أحدث تحديثات صحابك">
+        <svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3v12"/><path d="m8 11 4 4 4-4"/><path d="M8 21h8"/></svg>
+        <span>تحديثات صحابي</span>
+      </button>
+
+      <button id="openSyncBtn" class="btn btn-primary" type="button">
+        <svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 21V9"/><path d="m16 13-4-4-4 4"/><path d="M8 3h8"/></svg>
+        <span>Git Sync</span>
+        <span id="changesBadge" class="count-pill" hidden>0</span>
+      </button>
+
+      <button id="openGeminiBtn" class="btn btn-secondary" type="button">
+        <svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3l1.9 5.8L20 11l-6.1 2.2L12 19l-1.9-5.8L4 11l6.1-2.2z"/></svg>
+        <span id="geminiBtnLabel">مفتاح جوجل</span>
+      </button>
+
+      <button id="themeToggleBtn" class="btn btn-icon" type="button" aria-label="تبديل المظهر الداكن والفاتح" title="تبديل المظهر">
+        <svg id="themeIconDark" class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="4"/><path d="M12 2v2"/><path d="M12 20v2"/><path d="m4.93 4.93 1.41 1.41"/><path d="m17.66 17.66 1.41 1.41"/><path d="M2 12h2"/><path d="M20 12h2"/><path d="m6.34 17.66-1.41 1.41"/><path d="m19.07 4.93-1.41 1.41"/></svg>
+        <svg id="themeIconLight" class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" hidden><path d="M12 3a6 6 0 0 0 9 9 9 9 0 1 1-9-9Z"/></svg>
+      </button>
+    </div>
+  </header>
+
+  <main class="workbench">
+    <!-- Left Sidebar: Challenges or Personal Files -->
+    <aside class="sidebar" aria-label="قائمة الملفات والتحديات">
+      <div id="arenaSidebar" class="sidebar-view">
+        <div class="sidebar-head">
+          <h2>التحديات المتدرجة</h2>
+          <span id="arenaProgressText" class="meta-text">0 / 7</span>
+        </div>
+        <div id="challengeList" class="item-list" role="list"></div>
+      </div>
+
+      <div id="myspaceSidebar" class="sidebar-view" hidden>
+        <div class="sidebar-head">
+          <h2>ملفات Playground (.js)</h2>
+          <button id="newPlaygroundBtn" class="btn btn-sm btn-ghost" type="button">+ ملف جديد</button>
+        </div>
+        <div id="playgroundList" class="item-list" role="list"></div>
+
+        <div class="sidebar-head sidebar-head-spaced">
+          <h2>ملخصاتي (.md)</h2>
+          <button id="newNoteBtn" class="btn btn-sm btn-ghost" type="button">+ ملخص جديد</button>
+        </div>
+        <div id="notesList" class="item-list" role="list"></div>
+      </div>
+    </aside>
+
+    <!-- Center Workspace: Brief + Editor + Output -->
+    <section class="editor-stage" aria-label="مساحة الكتابة والتنفيذ">
+      <div class="stage-header">
+        <div class="stage-meta">
+          <h2 id="activeTitle">اختر تحدي أو ملف لتبدأ</h2>
+          <p id="activeSubtitle" class="meta-text">كل ملفاتك محفوظة في فولدرك الشخصي ومتزامنة مع VS Code.</p>
+        </div>
+        <div class="stage-controls">
+          <button id="reloadDiskBtn" class="btn btn-ghost btn-sm" type="button" title="قراءة آخر تعديل من الهارد / VS Code">
+            <svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 12a9 9 0 1 1-2.64-6.36"/><path d="M21 3v6h-6"/></svg>
+            <span>تحديث من الهارد</span>
+          </button>
+          <button id="saveFileBtn" class="btn btn-secondary btn-sm" type="button">حفظ (Ctrl+S)</button>
+          <button id="primaryRunBtn" class="btn btn-accent btn-sm" type="button">تشغيل / فحص (Ctrl+Enter)</button>
+        </div>
+      </div>
+
+      <div id="challengeBrief" class="brief-panel" hidden>
+        <div class="brief-top">
+          <p id="challengeSummary"></p>
+          <div class="brief-actions">
+            <button id="grabBtn" class="btn btn-primary btn-sm" type="button" hidden>ابدأ التحدي في فولدري</button>
+            <button id="hintBtn" class="btn btn-ghost btn-sm" type="button">عرض تلميح (<span id="hintCounter">0/3</span>)</button>
+          </div>
+        </div>
+        <div id="hintsBox" class="hints-box" hidden></div>
+      </div>
+
+      <div class="code-shell">
+        <div class="code-bar">
+          <span id="activeFilePath" class="mono-path" dir="ltr">squad/abokamal/...</span>
+          <span id="saveStateLabel" class="meta-text">محفوظ</span>
+        </div>
+        <textarea
+          id="codeEditor"
+          class="code-editor"
+          dir="ltr"
+          spellcheck="false"
+          aria-label="محرر الكود والملخصات"
+          placeholder="// اكتب كود JavaScript هنا..."
+        ></textarea>
+      </div>
+
+      <div class="output-panel" aria-live="polite">
+        <div class="output-head">
+          <h3>النتيجة والـ Console</h3>
+          <span id="outputStatusBadge" class="status-pill">جاهز للتشغيل</span>
+        </div>
+        <div id="outputBody" class="output-body" dir="ltr">Press Ctrl+Enter or click Run / Check to see instant feedback here.</div>
+      </div>
+    </section>
+
+    <!-- Right Panel: Socratic AI Mentor -->
+    <aside class="mentor-panel" aria-label="الـ AI Mentor السقراطي">
+      <div class="mentor-head">
+        <div>
+          <h2>الـ AI Mentor</h2>
+          <span id="mentorModelTag" class="meta-text">غير متصل — اربط مفتاح جوجل المجاني</span>
+        </div>
+        <button id="clearChatBtn" class="btn btn-ghost btn-sm" type="button">مسح الشات</button>
+      </div>
+
+      <div class="quick-prompts" role="group" aria-label="أوامر سريعة للـ Mentor">
+        <button class="chip-btn" type="button" data-mode="hint">اديني Hint</button>
+        <button class="chip-btn" type="button" data-mode="error">فهمني الـ Error</button>
+        <button class="chip-btn" type="button" data-mode="under_hood">تحت الكبوت</button>
+        <button class="chip-btn" type="button" data-mode="roast">Roast My Code</button>
+      </div>
+
+      <div id="mentorMessages" class="mentor-messages" role="log" aria-live="polite">
+        <div class="msg msg-mentor">
+          أهلاً بيك في الاستوديو! أنا الـ <strong>JS Squad Mentor</strong> — هساعدك تفهم الكود والـ Errors بروح <strong>Bits &amp; Pixels</strong>، ومش هحرقلك الحل إلا لو قلتلي صراحةً <code>اديني الحل</code>.
+        </div>
+      </div>
+
+      <form id="mentorForm" class="mentor-form">
+        <label class="sr-only" for="mentorInput">اسأل الـ Mentor</label>
+        <input
+          id="mentorInput"
+          type="text"
+          autocomplete="off"
+          placeholder="اسألني أي سؤال عن كودك أو مفهوم JS..."
+        />
+        <button id="mentorSendBtn" class="btn btn-primary btn-sm" type="submit">إرسال</button>
+      </form>
+    </aside>
+  </main>
+
+  <!-- Dialog: Free Google AI Studio Key Setup -->
+  <dialog id="geminiDialog" class="modal-dialog" aria-labelledby="geminiDialogTitle">
+    <div class="modal-head">
+      <h2 id="geminiDialogTitle">ربط مفتاح Google Gemini المجاني</h2>
+      <button class="btn btn-icon" type="button" data-close-dialog="geminiDialog" aria-label="إغلاق">
+        <svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M18 6 6 18"/><path d="m6 6 12 12"/></svg>
+      </button>
+    </div>
+    <div class="modal-body">
+      <ol class="steps-list">
+        <li>افتح <a href="https://aistudio.google.com/apikey" target="_blank" rel="noreferrer">Google AI Studio (aistudio.google.com/apikey)</a> وسجّل بحساب Gmail العادي (من غير كارت فيزا).</li>
+        <li>دوس <strong>Create API key</strong> وانسخ المفتاح اللي بيبدأ بـ <code>AIza...</code>.</li>
+        <li>الصق المفتاح هنا — بيتحفظ في ملف <code>.env</code> محلي على جهازك فقط (محظور من Git ومستحيل يترفع على GitHub).</li>
+      </ol>
+
+      <form id="geminiForm" class="stack-form">
+        <label for="geminiKeyInput">مفتاح Google AI Studio</label>
+        <input id="geminiKeyInput" type="password" dir="ltr" placeholder="AIzaSy..." autocomplete="off" />
+
+        <label for="geminiModelSelect">الموديل (تلقائي يختار أسرع Flash مجاني)</label>
+        <select id="geminiModelSelect" dir="ltr">
+          <option value="auto">auto (أسرع موديل Flash متاح تلقائيًا)</option>
+        </select>
+
+        <p id="geminiFormFeedback" class="feedback-line" aria-live="polite"></p>
+
+        <div class="modal-actions">
+          <button type="button" class="btn btn-ghost" data-close-dialog="geminiDialog">إلغاء</button>
+          <button id="saveGeminiBtn" type="submit" class="btn btn-accent">اختبار وحفظ المفتاح</button>
+        </div>
+      </form>
+    </div>
+  </dialog>
+
+  <!-- Dialog: Smart Scoped Git Sync -->
+  <dialog id="syncDialog" class="modal-dialog" aria-labelledby="syncDialogTitle">
+    <div class="modal-head">
+      <h2 id="syncDialogTitle">رفع شغلك على GitHub (Git Sync)</h2>
+      <button class="btn btn-icon" type="button" data-close-dialog="syncDialog" aria-label="إغلاق">
+        <svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M18 6 6 18"/><path d="m6 6 12 12"/></svg>
+      </button>
+    </div>
+    <div class="modal-body">
+      <p class="meta-text" id="syncScopeNote">الرفع مقفول بأمان على فولدرك الشخصي فقط — مش هيلمس شغل صحابك ولا ملف <code>.env</code>.</p>
+      <div id="syncFilesList" class="sync-files-list"></div>
+
+      <form id="syncForm" class="stack-form">
+        <label for="syncCommitInput">رسالة الـ Commit (تقدر تسيبها أو تعدّلها)</label>
+        <input id="syncCommitInput" type="text" dir="ltr" placeholder="abokamal: solved 01-shawarma-bill" />
+        <p id="syncFeedback" class="feedback-line" aria-live="polite"></p>
+        <div class="modal-actions">
+          <button type="button" class="btn btn-ghost" data-close-dialog="syncDialog">إغلاق</button>
+          <button id="confirmSyncBtn" type="submit" class="btn btn-primary">Commit + Pull + Push</button>
+        </div>
+      </form>
+    </div>
+  </dialog>
+
+  <div id="toast" class="toast" role="status" aria-live="polite" hidden></div>
+  <script type="module" src="/app.js"></script>
+</body>
+</html>

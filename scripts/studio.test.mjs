@@ -1,0 +1,165 @@
+import assert from 'node:assert/strict';
+import fs from 'node:fs/promises';
+import os from 'node:os';
+import path from 'node:path';
+import test from 'node:test';
+import { DEFAULT_ROOT } from './arena.mjs';
+import { createStudioServer } from '../studio/server.mjs';
+
+async function makeTempWorkspace() {
+  const tmpRoot = await fs.mkdtemp(path.join(os.tmpdir(), 'js-studio-test-'));
+  await fs.cp(path.join(DEFAULT_ROOT, 'arena'), path.join(tmpRoot, 'arena'), { recursive: true });
+  await fs.cp(path.join(DEFAULT_ROOT, 'squad'), path.join(tmpRoot, 'squad'), { recursive: true });
+  return tmpRoot;
+}
+
+async function startServer(rootDir, fetchImpl) {
+  const server = createStudioServer({ rootDir, fetchImpl });
+  await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
+  const { port } = server.address();
+  return { server, baseUrl: `http://127.0.0.1:${port}` };
+}
+
+test('Studio serves UI HTML and /api/state with 3 members and 7 challenges', async () => {
+  const rootDir = await makeTempWorkspace();
+  const { server, baseUrl } = await startServer(rootDir);
+  try {
+    const htmlRes = await fetch(`${baseUrl}/`);
+    assert.strictEqual(htmlRes.status, 200);
+    const html = await htmlRes.text();
+    assert.match(html, /JS Squad Studio/);
+
+    const stateRes = await fetch(`${baseUrl}/api/state?member=abokamal`);
+    assert.strictEqual(stateRes.status, 200);
+    const data = await stateRes.json();
+    assert.strictEqual(data.ok, true);
+    assert.strictEqual(data.member, 'abokamal');
+    assert.deepStrictEqual(data.members, ['abokamal', 'basel', 'farouk']);
+    assert.strictEqual(data.challenges.length, 7);
+    assert.strictEqual(data.gemini.hasKey, false);
+  } finally {
+    server.close();
+    await fs.rm(rootDir, { recursive: true, force: true });
+  }
+});
+
+test('Studio blocks cross-origin POST and path traversal attempts', async () => {
+  const rootDir = await makeTempWorkspace();
+  const { server, baseUrl } = await startServer(rootDir);
+  try {
+    const crossOrigin = await fetch(`${baseUrl}/api/file/save`, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        Origin: 'https://evil.example.com',
+      },
+      body: JSON.stringify({ member: 'abokamal', category: 'playground', name: 'x.js', content: '1' }),
+    });
+    assert.strictEqual(crossOrigin.status, 403);
+
+    const traversal = await fetch(`${baseUrl}/api/file?member=abokamal&category=playground&name=../../.env`);
+    assert.strictEqual(traversal.status, 400);
+  } finally {
+    server.close();
+    await fs.rm(rootDir, { recursive: true, force: true });
+  }
+});
+
+test('Studio playground runs JS, strips GEMINI_API_KEY, and kills infinite loops on timeout', async () => {
+  const rootDir = await makeTempWorkspace();
+  const { server, baseUrl } = await startServer(rootDir);
+  const prevKey = process.env.GEMINI_API_KEY;
+  process.env.GEMINI_API_KEY = 'AIzaSECRET_SHOULD_NOT_LEAK';
+  try {
+    const runRes = await fetch(`${baseUrl}/api/playground/run`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        member: 'abokamal',
+        name: 'envcheck.js',
+        code: 'console.log("KEY=" + (process.env.GEMINI_API_KEY || "STRIPPED"));',
+      }),
+    });
+    const runData = await runRes.json();
+    assert.strictEqual(runData.ok, true);
+    assert.match(runData.stdout, /KEY=STRIPPED/);
+
+    const loopRes = await fetch(`${baseUrl}/api/playground/run`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        member: 'abokamal',
+        name: 'loop.js',
+        code: 'while (true) {}',
+        timeoutMs: 250,
+      }),
+    });
+    const loopData = await loopRes.json();
+    assert.strictEqual(loopData.ok, false);
+    assert.strictEqual(loopData.timedOut, true);
+  } finally {
+    if (prevKey === undefined) delete process.env.GEMINI_API_KEY;
+    else process.env.GEMINI_API_KEY = prevKey;
+    server.close();
+    await fs.rm(rootDir, { recursive: true, force: true });
+  }
+});
+
+test('Studio saves Gemini key to .env, masks it in GET, auto-picks Flash model, and proxies Socratic chat', async () => {
+  const rootDir = await makeTempWorkspace();
+  const fakeFetch = async (url, opts) => {
+    assert.strictEqual(opts?.headers?.['x-goog-api-key'], 'AIzaFakeTestKey123456789');
+    if (String(url).includes('/models?')) {
+      return new Response(
+        JSON.stringify({
+          models: [
+            { name: 'models/gemini-2.5-pro', displayName: 'Pro', supportedGenerationMethods: ['generateContent'] },
+            { name: 'models/gemini-2.5-flash', displayName: 'Flash', supportedGenerationMethods: ['generateContent'] },
+          ],
+        }),
+        { status: 200 }
+      );
+    }
+    return new Response(
+      JSON.stringify({
+        candidates: [{ content: { parts: [{ text: 'فكّر الأول: إيه اللي بيرجع من toFixed(2)؟' }] } }],
+      }),
+      { status: 200 }
+    );
+  };
+
+  const { server, baseUrl } = await startServer(rootDir, fakeFetch);
+  try {
+    const saveRes = await fetch(`${baseUrl}/api/gemini/config`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ apiKey: 'AIzaFakeTestKey123456789', model: 'auto' }),
+    });
+    const saveData = await saveRes.json();
+    assert.strictEqual(saveData.ok, true);
+    assert.strictEqual(saveData.model, 'gemini-2.5-flash');
+    assert.strictEqual(saveData.keyPreview, 'AIzaFa...6789');
+
+    const cfgRes = await fetch(`${baseUrl}/api/gemini/config`);
+    const cfgData = await cfgRes.json();
+    assert.strictEqual(cfgData.hasKey, true);
+    assert.strictEqual(cfgData.keyPreview, 'AIzaFa...6789');
+    assert.strictEqual('apiKey' in cfgData, false, 'Full API key must never be returned to browser');
+
+    const chatRes = await fetch(`${baseUrl}/api/gemini/chat`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        message: 'ليه الاختبار بيقول string مش number؟',
+        mode: 'hint',
+        context: { member: 'abokamal', fileName: '01-shawarma-bill.js', code: 'return total.toFixed(2);' },
+      }),
+    });
+    const chatData = await chatRes.json();
+    assert.strictEqual(chatData.ok, true);
+    assert.match(chatData.reply, /toFixed/);
+  } finally {
+    server.close();
+    await fs.rm(rootDir, { recursive: true, force: true });
+  }
+});

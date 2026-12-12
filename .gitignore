@@ -1,0 +1,17 @@
+# Dependencies (none needed, kept just in case)
+node_modules/
+
+# Local secrets (NEVER commit your Google Gemini API key!)
+.env
+.env.local
+.env.*.local
+
+# Logs & temporary files
+*.log
+npm-debug.log*
+.DS_Store
+Thumbs.db
+
+# Editor noise
+.vscode/.history/
+.idea/
