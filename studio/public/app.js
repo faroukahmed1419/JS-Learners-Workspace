@@ -1,4 +1,5 @@
 import { JS_ROADMAP } from './roadmap-data.js';
+import { VISUAL_LAB_SCENARIOS, mountVisualLab } from './visual-lab.js';
 
 const MEMBER_LABELS = {
   abokamal: 'أبو كمال',
@@ -30,6 +31,13 @@ const state = {
   openTopics: new Set(),
   guides: [],
   activeGuide: null,
+  isVisualLabActive: false,
+  activeVisualLabScenario: 'event-loop',
+  visualLabInstance: null,
+  cmdSelectedIndex: 0,
+  cmdItemsCache: [],
+  focusRemainingSec: 25 * 60,
+  focusInterval: null,
   squadProgress: [],
   progress: { completedTopics: [], passedQuizzes: {}, passedChallenges: [] },
   quizSelections: {},
@@ -391,6 +399,8 @@ async function loadState({ keepSelection = true } = {}) {
   if (state.tab === 'arena') {
     el('roadmapView').hidden = true;
     el('guideView').hidden = true;
+    el('visualLabView').hidden = true;
+    destroyVisualLab();
     const targetId =
       keepSelection && state.activeChallengeId && state.challenges.some((c) => c.id === state.activeChallengeId)
         ? state.activeChallengeId
@@ -399,17 +409,28 @@ async function loadState({ keepSelection = true } = {}) {
   } else if (state.tab === 'roadmap') {
     el('challengeIntroView').hidden = true;
     el('codingView').hidden = true;
-    if (state.activeGuide) {
+    if (state.isVisualLabActive) {
       el('roadmapView').hidden = true;
+      el('guideView').hidden = true;
+      el('visualLabView').hidden = false;
+      ensureVisualLabMounted();
+    } else if (state.activeGuide) {
+      el('roadmapView').hidden = true;
+      el('visualLabView').hidden = true;
       el('guideView').hidden = false;
+      destroyVisualLab();
     } else {
       el('guideView').hidden = true;
+      el('visualLabView').hidden = true;
       el('roadmapView').hidden = false;
+      destroyVisualLab();
       renderRoadmapStage(state.activeStageId);
     }
   } else {
     el('roadmapView').hidden = true;
     el('guideView').hidden = true;
+    el('visualLabView').hidden = true;
+    destroyVisualLab();
     const targetFile =
       keepSelection && state.activeFile && state.activeFile.category !== 'challenges'
         ? state.activeFile
@@ -734,6 +755,26 @@ async function runPrimaryAction() {
       }
       body.appendChild(div);
     }
+    if (report.ok) {
+      const chIndex = state.challenges.findIndex((c) => c.id === ch.id);
+      const nextCh = chIndex >= 0 ? state.challenges[chIndex + 1] : null;
+      const banner = document.createElement('div');
+      banner.className = 'pass-banner pass-banner-enter';
+      banner.dir = 'rtl';
+      const msg = document.createElement('span');
+      msg.className = 'pass-banner-text';
+      msg.textContent = `عاش يا ${MEMBER_LABELS[state.member] || state.member}! كل الاختبارات عدت بنجاح.`;
+      banner.appendChild(msg);
+      if (nextCh) {
+        const nextBtn = document.createElement('button');
+        nextBtn.type = 'button';
+        nextBtn.className = 'btn-primary btn-xs';
+        nextBtn.textContent = `التحدي اللي بعده: ${nextCh.titleAr || nextCh.title}`;
+        nextBtn.addEventListener('click', () => selectChallenge(nextCh.id));
+        banner.appendChild(nextBtn);
+      }
+      body.appendChild(banner);
+    }
     state.lastOutput = summaryLines.join('\n');
     return;
   }
@@ -835,13 +876,51 @@ function renderGuidesList() {
   }
 }
 
+function destroyVisualLab() {
+  if (state.visualLabInstance) {
+    state.visualLabInstance.destroy();
+    state.visualLabInstance = null;
+  }
+}
+
+function ensureVisualLabMounted() {
+  const mount = el('visualLabMount');
+  if (!mount) return;
+  if (!state.visualLabInstance) {
+    state.visualLabInstance = mountVisualLab(mount, state.activeVisualLabScenario);
+  } else {
+    state.visualLabInstance.setScenario(state.activeVisualLabScenario);
+  }
+  const labBtn = el('openVisualLabBtn');
+  if (labBtn) labBtn.classList.toggle('is-selected', state.tab === 'roadmap' && state.isVisualLabActive);
+}
+
+async function openVisualLab(scenarioId = 'event-loop') {
+  state.activeVisualLabScenario = scenarioId;
+  state.isVisualLabActive = true;
+  state.activeGuide = null;
+  if (state.tab !== 'roadmap') {
+    await switchTab('roadmap');
+    return;
+  }
+  el('roadmapView').hidden = true;
+  el('guideView').hidden = true;
+  el('visualLabView').hidden = false;
+  ensureVisualLabMounted();
+  renderRoadmapSidebar();
+  renderGuidesList();
+}
+
 async function openGuide(slug) {
   const res = await api(`/api/guide?name=${encodeURIComponent(slug)}`);
   if (!res.ok) {
     showToast(res.error || 'تعذر فتح الدليل');
     return;
   }
+  state.isVisualLabActive = false;
   state.activeGuide = slug;
+  destroyVisualLab();
+  el('visualLabView').hidden = true;
   el('roadmapView').hidden = true;
   el('guideView').hidden = false;
   el('guideSlugLabel').textContent = `guides/${slug}.md`;
@@ -871,7 +950,7 @@ function renderRoadmapSidebar() {
     const allDone = stageDone === st.topics.length;
     const btn = document.createElement('button');
     btn.type = 'button';
-    btn.className = `rail-item ${state.tab === 'roadmap' && !state.activeGuide && state.activeStageId === st.id ? 'is-selected' : ''}`;
+    btn.className = `rail-item ${state.tab === 'roadmap' && !state.activeGuide && !state.isVisualLabActive && state.activeStageId === st.id ? 'is-selected' : ''}`;
     btn.innerHTML = `
       <span class="rail-item-main">
         <span class="rail-num">${st.number}</span>
@@ -881,8 +960,11 @@ function renderRoadmapSidebar() {
     `;
     if (allDone) btn.querySelector('.mono-meta').style.color = 'var(--ok)';
     btn.addEventListener('click', () => {
+      state.isVisualLabActive = false;
       state.activeGuide = null;
       state.activeStageId = st.id;
+      destroyVisualLab();
+      el('visualLabView').hidden = true;
       el('guideView').hidden = true;
       el('roadmapView').hidden = false;
       renderRoadmapSidebar();
@@ -891,6 +973,8 @@ function renderRoadmapSidebar() {
     });
     list.appendChild(btn);
   }
+  const labBtn = el('openVisualLabBtn');
+  if (labBtn) labBtn.classList.toggle('is-selected', state.tab === 'roadmap' && state.isVisualLabActive);
 }
 
 function renderRoadmapStage(stageId) {
@@ -999,26 +1083,43 @@ function renderRoadmapStage(stageId) {
     topicsEl.appendChild(card);
   }
 
-  // Linked Arena challenges
+  // Linked Arena challenges + Visual Lab deep-link
+  const STAGE_LAB_MAP = {
+    'stage-1-basics': { id: 'memory', label: 'جرّب المختبر البصري: الذاكرة (Stack vs Heap)' },
+    'stage-2-data': { id: 'memory', label: 'جرّب المختبر البصري: Value vs Reference' },
+    'stage-3-hood': { id: 'closure', label: 'جرّب المختبر البصري: الـ Closure' },
+    'stage-4-async': { id: 'event-loop', label: 'جرّب المختبر البصري: الـ Event Loop' },
+  };
+  const stageLab = STAGE_LAB_MAP[st.id] || null;
   const linksEl = el('rmArenaLinks');
   linksEl.innerHTML = '';
-  if (st.arenaLinks.length > 0) {
+  if (st.arenaLinks.length > 0 || stageLab) {
     linksEl.hidden = false;
-    const tag = document.createElement('span');
-    tag.className = 'mono-meta';
-    tag.textContent = 'تحديات مرتبطة:';
-    linksEl.appendChild(tag);
-    for (const chId of st.arenaLinks) {
-      const btn = document.createElement('button');
-      btn.type = 'button';
-      btn.dir = 'ltr';
-      btn.className = 'btn-quiet btn-xs';
-      btn.textContent = chId;
-      btn.addEventListener('click', async () => {
-        state.activeChallengeId = chId;
-        switchTab('arena');
-      });
-      linksEl.appendChild(btn);
+    if (st.arenaLinks.length > 0) {
+      const tag = document.createElement('span');
+      tag.className = 'mono-meta';
+      tag.textContent = 'تحديات مرتبطة:';
+      linksEl.appendChild(tag);
+      for (const chId of st.arenaLinks) {
+        const btn = document.createElement('button');
+        btn.type = 'button';
+        btn.dir = 'ltr';
+        btn.className = 'btn-quiet btn-xs';
+        btn.textContent = chId;
+        btn.addEventListener('click', async () => {
+          state.activeChallengeId = chId;
+          switchTab('arena');
+        });
+        linksEl.appendChild(btn);
+      }
+    }
+    if (stageLab) {
+      const labBtn = document.createElement('button');
+      labBtn.type = 'button';
+      labBtn.className = 'btn-quiet btn-xs';
+      labBtn.textContent = stageLab.label;
+      labBtn.addEventListener('click', () => openVisualLab(stageLab.id));
+      linksEl.appendChild(labBtn);
     }
   } else {
     linksEl.hidden = true;
@@ -1214,6 +1315,7 @@ async function sendMentorPrompt(message, mode = 'chat') {
 }
 
 async function switchTab(nextTab) {
+  if (nextTab !== 'roadmap') state.isVisualLabActive = false;
   state.tab = nextTab;
   document.querySelectorAll('.nav-tab').forEach((b) => {
     const active = b.dataset.tab === nextTab;
@@ -1276,12 +1378,26 @@ function wireEvents() {
   });
 
   el('backToRoadmapBtn').addEventListener('click', () => {
+    state.isVisualLabActive = false;
     state.activeGuide = null;
+    destroyVisualLab();
+    el('visualLabView').hidden = true;
     el('guideView').hidden = true;
     el('roadmapView').hidden = false;
     renderRoadmapSidebar();
     renderGuidesList();
     renderRoadmapStage(state.activeStageId);
+  });
+
+  el('openVisualLabBtn')?.addEventListener('click', () => openVisualLab(state.activeVisualLabScenario));
+
+  el('introAskMentorBtn')?.addEventListener('click', () => {
+    const ch = state.challenges.find((c) => c.id === state.activeChallengeId);
+    if (!ch) return;
+    sendMentorPrompt(
+      `اشرحلي فكرة تحدي "${ch.titleAr || ch.title}" (${ch.id}) وإزاي أفكر فيه خطوة بخطوة من غير ما تكتبلي الحل.`,
+      'hint'
+    );
   });
 
   // Peer Solutions Comparison (with Spoiler Guard)
@@ -1415,12 +1531,95 @@ function wireEvents() {
       editor.selectionStart = editor.selectionEnd = start + 2;
       setDirty(true);
       syncEditorView();
-    } else if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 's') {
+      return;
+    }
+    if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 's') {
       e.preventDefault();
       await saveCurrentFile();
-    } else if ((e.ctrlKey || e.metaKey) && e.key === 'Enter') {
+      return;
+    }
+    if ((e.ctrlKey || e.metaKey) && e.key === 'Enter') {
       e.preventDefault();
       await runPrimaryAction();
+      return;
+    }
+    if (editor.classList.contains('is-plain-rtl')) return;
+
+    const val = editor.value;
+    const start = editor.selectionStart;
+    const end = editor.selectionEnd;
+    const pairs = { '(': ')', '[': ']', '{': '}', '"': '"', "'": "'", '`': '`' };
+    const closers = new Set([')', ']', '}']);
+
+    if (e.key === 'Enter' && !e.shiftKey && !e.ctrlKey && !e.metaKey) {
+      e.preventDefault();
+      const lineStart = val.lastIndexOf('\n', start - 1) + 1;
+      const lineBefore = val.slice(lineStart, start);
+      const indentMatch = lineBefore.match(/^(\s*)/);
+      const baseIndent = indentMatch ? indentMatch[1] : '';
+      const charBefore = val[start - 1] || '';
+      const charAfter = val[end] || '';
+      if (charBefore === '{' && charAfter === '}') {
+        const inner = `\n${baseIndent}  \n${baseIndent}`;
+        editor.value = val.slice(0, start) + inner + val.slice(end);
+        editor.selectionStart = editor.selectionEnd = start + 1 + baseIndent.length + 2;
+      } else {
+        const extra = charBefore === '{' ? '  ' : '';
+        const insertion = `\n${baseIndent}${extra}`;
+        editor.value = val.slice(0, start) + insertion + val.slice(end);
+        editor.selectionStart = editor.selectionEnd = start + insertion.length;
+      }
+      setDirty(true);
+      syncEditorView();
+      return;
+    }
+
+    if (Object.hasOwn(pairs, e.key) && !e.ctrlKey && !e.metaKey && !e.altKey) {
+      const closeChar = pairs[e.key];
+      if (start !== end) {
+        e.preventDefault();
+        const selected = val.slice(start, end);
+        editor.value = val.slice(0, start) + e.key + selected + closeChar + val.slice(end);
+        editor.selectionStart = start + 1;
+        editor.selectionEnd = end + 1;
+        setDirty(true);
+        syncEditorView();
+        return;
+      }
+      const isQuote = e.key === '"' || e.key === "'" || e.key === '`';
+      if (isQuote && val[start] === e.key) {
+        e.preventDefault();
+        editor.selectionStart = editor.selectionEnd = start + 1;
+        updateCursorPos();
+        return;
+      }
+      const nextChar = val[start] || '';
+      if (isQuote && nextChar && !/[\s)\]},;:]/.test(nextChar)) return;
+      e.preventDefault();
+      editor.value = val.slice(0, start) + e.key + closeChar + val.slice(end);
+      editor.selectionStart = editor.selectionEnd = start + 1;
+      setDirty(true);
+      syncEditorView();
+      return;
+    }
+
+    if (closers.has(e.key) && start === end && val[start] === e.key && !e.ctrlKey && !e.metaKey) {
+      e.preventDefault();
+      editor.selectionStart = editor.selectionEnd = start + 1;
+      updateCursorPos();
+      return;
+    }
+
+    if (e.key === 'Backspace' && start === end && start > 0 && !e.ctrlKey && !e.metaKey) {
+      const prevChar = val[start - 1];
+      const nextChar = val[start];
+      if (pairs[prevChar] === nextChar) {
+        e.preventDefault();
+        editor.value = val.slice(0, start - 1) + val.slice(start + 1);
+        editor.selectionStart = editor.selectionEnd = start - 1;
+        setDirty(true);
+        syncEditorView();
+      }
     }
   });
 
@@ -1640,6 +1839,229 @@ function wireEvents() {
     } finally {
       btn.disabled = false;
       btn.textContent = 'حفظ ورفع الشغل';
+    }
+  });
+
+  // Focus Timer (25:00 study session)
+  const formatTimer = (sec) => {
+    const m = String(Math.floor(sec / 60)).padStart(2, '0');
+    const s = String(sec % 60).padStart(2, '0');
+    return `${m}:${s}`;
+  };
+  const renderFocusTimer = () => {
+    const btn = el('focusTimerBtn');
+    const resetBtn = el('focusTimerResetBtn');
+    if (!btn) return;
+    btn.textContent = formatTimer(state.focusRemainingSec);
+    btn.classList.toggle('is-running', state.focusInterval !== null);
+    if (resetBtn) resetBtn.hidden = state.focusRemainingSec === 25 * 60 && state.focusInterval === null;
+  };
+  const stopFocusTimer = () => {
+    if (state.focusInterval !== null) {
+      clearInterval(state.focusInterval);
+      state.focusInterval = null;
+    }
+  };
+  el('focusTimerBtn')?.addEventListener('click', () => {
+    if (state.focusInterval !== null) {
+      stopFocusTimer();
+      renderFocusTimer();
+      return;
+    }
+    state.focusInterval = setInterval(() => {
+      if (state.focusRemainingSec > 0) {
+        state.focusRemainingSec -= 1;
+        renderFocusTimer();
+      } else {
+        stopFocusTimer();
+        state.focusRemainingSec = 25 * 60;
+        renderFocusTimer();
+        showToast('انتهت جلسة التركيز (25 دقيقة)! خدلك بريك سريع.');
+      }
+    }, 1000);
+    renderFocusTimer();
+  });
+  el('focusTimerResetBtn')?.addEventListener('click', () => {
+    stopFocusTimer();
+    state.focusRemainingSec = 25 * 60;
+    renderFocusTimer();
+  });
+  renderFocusTimer();
+
+  // Command Palette (Ctrl+K / Cmd+K)
+  const buildCommandItems = () => {
+    const items = [];
+    for (const ch of state.challenges) {
+      items.push({
+        kind: 'تحدي',
+        label: `${ch.id.slice(0, 2)} · ${ch.titleAr || ch.title}`,
+        keywords: `${ch.id} ${ch.title} ${ch.titleAr || ''} ${ch.level}`,
+        run: async () => {
+          state.activeChallengeId = ch.id;
+          await switchTab('arena');
+        },
+      });
+    }
+    for (const sc of VISUAL_LAB_SCENARIOS) {
+      items.push({
+        kind: 'مختبر بصري',
+        label: sc.label,
+        keywords: `${sc.id} ${sc.label} ${sc.title} visual lab`,
+        run: () => openVisualLab(sc.id),
+      });
+    }
+    for (const st of JS_ROADMAP) {
+      items.push({
+        kind: 'مرحلة',
+        label: `${st.number} · ${st.title}`,
+        keywords: `${st.title} ${st.subtitle} ${st.id}`,
+        run: async () => {
+          state.isVisualLabActive = false;
+          state.activeGuide = null;
+          state.activeStageId = st.id;
+          await switchTab('roadmap');
+        },
+      });
+      for (const topic of st.topics) {
+        items.push({
+          kind: 'درس',
+          label: topic.title,
+          keywords: `${topic.title} ${topic.id} ${st.title}`,
+          run: async () => {
+            state.isVisualLabActive = false;
+            state.activeGuide = null;
+            state.activeStageId = st.id;
+            state.openTopics.add(topic.id);
+            await switchTab('roadmap');
+          },
+        });
+      }
+    }
+    for (const g of state.guides) {
+      items.push({
+        kind: 'دليل',
+        label: g.title,
+        keywords: `${g.title} ${g.slug}`,
+        run: async () => {
+          if (state.tab !== 'roadmap') await switchTab('roadmap');
+          await openGuide(g.slug);
+        },
+      });
+    }
+    for (const name of state.files.playground || []) {
+      items.push({
+        kind: 'Playground',
+        label: name,
+        keywords: `${name} playground`,
+        run: async () => {
+          state.activeFile = { category: 'playground', name };
+          await switchTab('myspace');
+        },
+      });
+    }
+    for (const name of state.files.notes || []) {
+      items.push({
+        kind: 'ملخص',
+        label: name,
+        keywords: `${name} notes`,
+        run: async () => {
+          state.activeFile = { category: 'notes', name };
+          await switchTab('myspace');
+        },
+      });
+    }
+    items.push(
+      {
+        kind: 'أمر',
+        label: 'فتح / إغلاق المرشد الذكي',
+        keywords: 'mentor ai gemini مرشد',
+        run: () => setMentorOpen(el('mentorDrawer').hidden),
+      },
+      {
+        kind: 'أمر',
+        label: 'Git Sync — رفع وسحب الشغل',
+        keywords: 'git sync push pull',
+        run: () => el('openSyncBtn').click(),
+      },
+      {
+        kind: 'أمر',
+        label: 'تبديل المظهر (داكن / فاتح)',
+        keywords: 'theme dark light مظهر',
+        run: () => el('themeToggleBtn').click(),
+      }
+    );
+    return items;
+  };
+
+  const renderCmdResults = (query) => {
+    const q = query.trim().toLowerCase();
+    const all = buildCommandItems();
+    const filtered = q
+      ? all.filter((it) => it.label.toLowerCase().includes(q) || it.keywords.toLowerCase().includes(q))
+      : all;
+    state.cmdItemsCache = filtered.slice(0, 14);
+    if (state.cmdSelectedIndex >= state.cmdItemsCache.length) state.cmdSelectedIndex = 0;
+
+    const listEl = el('cmdResults');
+    listEl.innerHTML = '';
+    if (state.cmdItemsCache.length === 0) {
+      listEl.innerHTML = '<div class="cmd-empty">مفيش نتائج مطابقة.</div>';
+      return;
+    }
+    state.cmdItemsCache.forEach((item, idx) => {
+      const btn = document.createElement('button');
+      btn.type = 'button';
+      btn.role = 'option';
+      btn.setAttribute('aria-selected', String(idx === state.cmdSelectedIndex));
+      btn.className = `cmd-item ${idx === state.cmdSelectedIndex ? 'is-selected' : ''}`;
+      btn.innerHTML = `<span>${escapeHtml(item.label)}</span><span class="cmd-kind">${escapeHtml(item.kind)}</span>`;
+      btn.addEventListener('click', async () => {
+        el('cmdPalette').close();
+        await item.run();
+      });
+      listEl.appendChild(btn);
+    });
+  };
+
+  const openCommandPalette = () => {
+    const dialog = el('cmdPalette');
+    const input = el('cmdInput');
+    if (!dialog || !input) return;
+    state.cmdSelectedIndex = 0;
+    input.value = '';
+    renderCmdResults('');
+    if (!dialog.open) dialog.showModal();
+    input.focus();
+  };
+
+  el('openCmdBtn')?.addEventListener('click', openCommandPalette);
+  el('cmdInput')?.addEventListener('input', (e) => {
+    state.cmdSelectedIndex = 0;
+    renderCmdResults(e.target.value);
+  });
+  el('cmdInput')?.addEventListener('keydown', async (e) => {
+    const count = state.cmdItemsCache.length;
+    if (e.key === 'ArrowDown' && count > 0) {
+      e.preventDefault();
+      state.cmdSelectedIndex = (state.cmdSelectedIndex + 1) % count;
+      renderCmdResults(e.target.value);
+    } else if (e.key === 'ArrowUp' && count > 0) {
+      e.preventDefault();
+      state.cmdSelectedIndex = (state.cmdSelectedIndex - 1 + count) % count;
+      renderCmdResults(e.target.value);
+    } else if (e.key === 'Enter' && count > 0) {
+      e.preventDefault();
+      const chosen = state.cmdItemsCache[state.cmdSelectedIndex] || state.cmdItemsCache[0];
+      el('cmdPalette').close();
+      if (chosen) await chosen.run();
+    }
+  });
+  document.addEventListener('keydown', (e) => {
+    if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'k') {
+      e.preventDefault();
+      const dialog = el('cmdPalette');
+      if (dialog?.open) dialog.close();
+      else openCommandPalette();
     }
   });
 }
