@@ -1,7 +1,13 @@
 const MEMBER_LABELS = {
-  abokamal: 'أحمد (أبو كمال)',
+  abokamal: 'أبو كمال',
   farouk: 'فاروق',
   basel: 'باسل',
+};
+
+const LEVEL_LABELS = {
+  'Level 0 - Basics': 'المستوى 0 · الأساسيات',
+  'Level 1 - Data & ES6': 'المستوى 1 · البيانات و ES6',
+  'Level 2 - Under the Hood': 'المستوى 2 · تحت الكبوت',
 };
 
 const state = {
@@ -9,12 +15,14 @@ const state = {
   member: localStorage.getItem('js_squad_member') || 'abokamal',
   members: [],
   challenges: [],
+  passedIds: new Set(),
   files: { playground: [], notes: [] },
   git: null,
   gemini: { hasKey: false, keyPreview: '', model: 'auto' },
   activeChallengeId: null,
-  activeFile: null, // { category: 'challenges' | 'playground' | 'notes', name: string }
+  activeFile: null,
   revealedHints: 0,
+  briefOpen: true,
   dirty: false,
   lastOutput: '',
   chatHistory: [],
@@ -29,7 +37,7 @@ function showToast(msg) {
   clearTimeout(showToast._t);
   showToast._t = setTimeout(() => {
     toast.hidden = true;
-  }, 3000);
+  }, 2800);
 }
 
 async function api(url, options = {}) {
@@ -37,11 +45,60 @@ async function api(url, options = {}) {
     headers: { 'Content-Type': 'application/json', ...(options.headers || {}) },
     ...options,
   });
-  const data = await res.json().catch(() => ({ ok: false, error: 'Invalid JSON response' }));
+  const data = await res.json().catch(() => ({ ok: false, error: 'Invalid server response' }));
   if (!res.ok && data.ok !== false) {
     throw new Error(data.error || `HTTP ${res.status}`);
   }
   return data;
+}
+
+function escapeHtml(str) {
+  return String(str)
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;');
+}
+
+function renderSimpleMarkdown(text) {
+  const escaped = escapeHtml(text);
+  return escaped
+    .replace(/```[a-z]*\n([\s\S]*?)```/g, '<pre><code>$1</code></pre>')
+    .replace(/`([^`]+)`/g, '<code>$1</code>')
+    .replace(/\*\*([^*]+)\*\*/g, '<strong>$1</strong>');
+}
+
+function parseChallengeReadme(md) {
+  if (!md) return { bullets: [], diagram: '' };
+  const diagramMatch = md.match(/```text\r?\n([\s\S]*?)```/);
+  const diagram = diagramMatch ? diagramMatch[1].trim() : '';
+
+  const bullets = [];
+  for (const line of md.split(/\r?\n/)) {
+    const trimmed = line.trim();
+    if (/^(- |\d+\. )/.test(trimmed) && !trimmed.includes('المستوى:')) {
+      bullets.push(trimmed.replace(/^(- |\d+\. )/, ''));
+    }
+  }
+  return { bullets: bullets.slice(0, 5), diagram };
+}
+
+function updateLineNumbers() {
+  const editor = el('codeEditor');
+  const gutter = el('lineNumbers');
+  const lines = editor.value.split('\n').length;
+  let out = '';
+  for (let i = 1; i <= lines; i++) out += (i === 1 ? '' : '\n') + i;
+  gutter.textContent = out;
+  updateCursorPos();
+}
+
+function updateCursorPos() {
+  const editor = el('codeEditor');
+  const before = editor.value.slice(0, editor.selectionStart);
+  const lines = before.split('\n');
+  const ln = lines.length;
+  const col = lines[lines.length - 1].length + 1;
+  el('cursorPos').textContent = `Ln ${ln}, Col ${col}`;
 }
 
 function initTheme() {
@@ -56,8 +113,8 @@ function initTheme() {
 function applyTheme(theme) {
   document.documentElement.dataset.theme = theme;
   localStorage.setItem('js_squad_theme', theme);
-  el('themeIconDark').hidden = theme === 'light';
-  el('themeIconLight').hidden = theme === 'dark';
+  el('themeIconDark').toggleAttribute('hidden', theme === 'light');
+  el('themeIconLight').toggleAttribute('hidden', theme === 'dark');
 }
 
 async function loadState({ keepSelection = true } = {}) {
@@ -76,6 +133,7 @@ async function loadState({ keepSelection = true } = {}) {
   localStorage.setItem('js_squad_member', state.member);
 
   renderTopbar();
+  renderMentorSetupState();
   renderChallengeList();
   renderPersonalLists();
 
@@ -104,43 +162,64 @@ function renderTopbar() {
     opt.selected = m === state.member;
     select.appendChild(opt);
   }
+  const label = MEMBER_LABELS[state.member] || state.member;
+  el('memberAvatar').textContent = label.trim().charAt(0);
 
-  const branch = state.git?.branch || 'local';
-  el('branchBadge').textContent = `branch: ${branch}`;
+  el('branchBadge').textContent = `branch: ${state.git?.branch || 'local'}`;
+  el('syncScopePath').textContent = `squad/${state.member}/`;
 
   const changesCount = state.git?.memberChanges?.length || 0;
   const badge = el('changesBadge');
   badge.textContent = String(changesCount);
   badge.hidden = changesCount === 0;
+}
 
-  if (state.gemini.hasKey) {
-    el('geminiBtnLabel').textContent = 'الـ Mentor متصل';
-    el('mentorModelTag').textContent = `متصل (${state.gemini.model})`;
-  } else {
-    el('geminiBtnLabel').textContent = 'مفتاح جوجل';
-    el('mentorModelTag').textContent = 'غير متصل — اربط مفتاح جوجل المجاني';
-  }
+function renderMentorSetupState() {
+  const connected = Boolean(state.gemini?.hasKey);
+  el('mentorStatusDot').classList.toggle('is-online', connected);
+  el('mentorModelTag').textContent = connected ? state.gemini.model : 'غير متصل';
+  el('geminiSetupPanel').hidden = connected;
+  el('closeKeySetupBtn').hidden = !connected;
 }
 
 function renderChallengeList() {
   const container = el('challengeList');
   container.innerHTML = '';
   const grabbedCount = state.challenges.filter((c) => c.grabbed).length;
-  el('arenaProgressText').textContent = `${grabbedCount} / ${state.challenges.length} بدأتهم`;
+  el('arenaProgressText').textContent = `${grabbedCount}/${state.challenges.length}`;
 
+  const grouped = new Map();
   for (const ch of state.challenges) {
-    const btn = document.createElement('button');
-    btn.type = 'button';
-    btn.className = `list-item ${state.tab === 'arena' && state.activeChallengeId === ch.id ? 'is-selected' : ''}`;
-    btn.innerHTML = `
-      <div class="item-row">
-        <span class="item-title">${ch.titleAr || ch.title}</span>
-        <span class="item-tag ${ch.grabbed ? 'is-grabbed' : ''}">${ch.grabbed ? 'في فولدرك' : 'جديد'}</span>
-      </div>
-      <span class="item-sub" dir="ltr">${ch.id} · ${ch.level}</span>
-    `;
-    btn.addEventListener('click', () => selectChallenge(ch.id));
-    container.appendChild(btn);
+    if (!grouped.has(ch.level)) grouped.set(ch.level, []);
+    grouped.get(ch.level).push(ch);
+  }
+
+  for (const [level, items] of grouped) {
+    const groupEl = document.createElement('div');
+    groupEl.className = 'level-group';
+    const heading = document.createElement('div');
+    heading.className = 'level-title';
+    heading.textContent = LEVEL_LABELS[level] || level;
+    groupEl.appendChild(heading);
+
+    for (const ch of items) {
+      const btn = document.createElement('button');
+      btn.type = 'button';
+      const isSelected = state.tab === 'arena' && state.activeChallengeId === ch.id;
+      const isPassed = state.passedIds.has(`${state.member}:${ch.id}`);
+      btn.className = `rail-item ${isSelected ? 'is-selected' : ''}`;
+      const num = ch.id.slice(0, 2);
+      btn.innerHTML = `
+        <span class="rail-item-main">
+          <span class="rail-num">${num}</span>
+          <span class="rail-label">${escapeHtml(ch.titleAr || ch.title)}</span>
+        </span>
+        <span class="rail-dot ${isPassed ? 'is-passed' : ch.grabbed ? 'is-grabbed' : ''}" title="${isPassed ? 'نجح' : ch.grabbed ? 'قيد الحل' : 'لم يبدأ'}"></span>
+      `;
+      btn.addEventListener('click', () => selectChallenge(ch.id));
+      groupEl.appendChild(btn);
+    }
+    container.appendChild(groupEl);
   }
 }
 
@@ -149,9 +228,9 @@ function renderPersonalLists() {
     const container = el(containerId);
     container.innerHTML = '';
     if (names.length === 0) {
-      const empty = document.createElement('p');
-      empty.className = 'meta-text';
-      empty.textContent = 'مفيش ملفات لسه — اعمل أول ملف من فوق.';
+      const empty = document.createElement('div');
+      empty.className = 'level-title';
+      empty.textContent = 'مفيش ملفات لسه';
       container.appendChild(empty);
       return;
     }
@@ -160,16 +239,12 @@ function renderPersonalLists() {
       btn.type = 'button';
       const selected =
         state.tab === 'myspace' && state.activeFile?.category === category && state.activeFile?.name === name;
-      btn.className = `list-item ${selected ? 'is-selected' : ''}`;
-      btn.innerHTML = `
-        <span class="item-title" dir="ltr">${name}</span>
-        <span class="item-sub" dir="ltr">squad/${state.member}/${category}/${name}</span>
-      `;
+      btn.className = `rail-item ${selected ? 'is-selected' : ''}`;
+      btn.innerHTML = `<span class="rail-label" dir="ltr">${escapeHtml(name)}</span>`;
       btn.addEventListener('click', () => openPersonalFile(category, name));
       container.appendChild(btn);
     }
   };
-
   renderList('playgroundList', 'playground', state.files.playground || []);
   renderList('notesList', 'notes', state.files.notes || []);
 }
@@ -180,58 +255,86 @@ async function selectChallenge(challengeId) {
   const ch = state.challenges.find((c) => c.id === challengeId);
   if (!ch) return;
 
-  el('activeTitle').textContent = `${ch.titleAr || ch.title}`;
-  el('activeSubtitle').textContent = `${ch.level} · الدوال المطلوبة: ${(ch.exports || []).join(', ')}`;
-  el('challengeBrief').hidden = false;
+  el('activeTitle').textContent = ch.titleAr || ch.title;
+  el('activeFilePath').textContent = `squad/${state.member}/challenges/${ch.id}.js`;
+  el('toggleBriefBtn').hidden = false;
+  el('toggleBriefLabel').textContent = state.briefOpen ? 'إخفاء الشرح' : 'عرض الشرح';
+  el('challengeBrief').hidden = !state.briefOpen;
+
   el('challengeSummary').textContent = ch.summaryAr || '';
+  const { bullets, diagram } = parseChallengeReadme(ch.readme);
+  el('challengeDetails').innerHTML = bullets.length
+    ? `<ul>${bullets.map((b) => `<li>${renderSimpleMarkdown(b)}</li>`).join('')}</ul>`
+    : '';
+  el('challengeDiagramWrap').hidden = !diagram;
+  el('challengeDiagram').textContent = diagram;
+  el('exportsMeta').textContent = `export: ${(ch.exports || []).join(', ')}`;
+
   el('hintsBox').hidden = true;
   el('hintsBox').innerHTML = '';
   el('hintCounter').textContent = `0/${(ch.hints || []).length}`;
-
-  el('grabBtn').hidden = ch.grabbed;
-  el('primaryRunBtn').textContent = 'فحص الحل (Ctrl+Enter)';
-  el('primaryRunBtn').disabled = !ch.grabbed;
-  el('saveFileBtn').disabled = !ch.grabbed;
+  el('askErrorBtn').hidden = true;
 
   state.activeFile = { category: 'challenges', name: `${ch.id}.js` };
-  el('activeFilePath').textContent = `squad/${state.member}/challenges/${ch.id}.js`;
+  el('primaryRunLabel').textContent = 'فحص الحل';
 
   if (ch.grabbed) {
+    el('ungrabbedState').hidden = true;
+    el('editorContainer').hidden = false;
+    el('primaryRunBtn').disabled = false;
+    el('saveFileBtn').disabled = false;
+    el('reloadDiskBtn').disabled = false;
+
     const fileRes = await api(
       `/api/file?member=${encodeURIComponent(state.member)}&category=challenges&name=${encodeURIComponent(`${ch.id}.js`)}`
     );
     el('codeEditor').value = fileRes.content || '';
-    el('codeEditor').readOnly = false;
+    updateLineNumbers();
     setDirty(false);
+    setOutput('جاهز للفحص', 'اضغط Ctrl+Enter أو زرار "فحص الحل" لتشغيل اختبارات التحدي.', 'neutral', 'rtl');
   } else {
-    el('codeEditor').value = `// اضغط "ابدأ التحدي في فولدري" فوق عشان ننسخلك قالب ${ch.id} في فولدرك وتبدأ تحل!\n`;
-    el('codeEditor').readOnly = true;
-    setDirty(false);
+    el('ungrabbedState').hidden = false;
+    el('ungrabbedTitle').textContent = `جاهز تبدأ "${ch.titleAr || ch.title}"؟`;
+    el('ungrabbedMember').textContent = state.member;
+    el('editorContainer').hidden = true;
+    el('primaryRunBtn').disabled = true;
+    el('saveFileBtn').disabled = true;
+    el('reloadDiskBtn').disabled = true;
+    setOutput('لم يبدأ بعد', 'اضغط "ابدأ التحدي في فولدري" لنسخ ملف البداية في فولدرك الشخصي.', 'neutral', 'rtl');
   }
 
-  setOutput('جاهز للفحص', 'اضغط "فحص الحل" (أو Ctrl+Enter) لتشغيل الاختبارات ورؤية النتيجة فورًا.', 'neutral');
   renderChallengeList();
 }
 
 async function openPersonalFile(category, name) {
   state.activeFile = { category, name };
+  el('toggleBriefBtn').hidden = true;
   el('challengeBrief').hidden = true;
+  el('ungrabbedState').hidden = true;
+  el('editorContainer').hidden = false;
+  el('askErrorBtn').hidden = true;
+
   el('activeTitle').textContent = name;
-  el('activeSubtitle').textContent =
-    category === 'playground'
-      ? 'Playground حر — اكتب أي كود JS وشغّله في Node وشوف console.log لايف.'
-      : 'ملف ملخصات Markdown محفوظ في فولدرك الشخصي.';
   el('activeFilePath').textContent = `squad/${state.member}/${category}/${name}`;
   el('saveFileBtn').disabled = false;
+  el('reloadDiskBtn').disabled = false;
   el('primaryRunBtn').disabled = category !== 'playground';
-  el('primaryRunBtn').textContent = category === 'playground' ? 'تشغيل الكود (Ctrl+Enter)' : 'ملف ملخصات';
+  el('primaryRunLabel').textContent = category === 'playground' ? 'تشغيل الكود' : 'ملف ملخصات';
 
   const fileRes = await api(
     `/api/file?member=${encodeURIComponent(state.member)}&category=${encodeURIComponent(category)}&name=${encodeURIComponent(name)}`
   );
-  el('codeEditor').readOnly = false;
   el('codeEditor').value = fileRes.ok ? fileRes.content : '';
+  updateLineNumbers();
   setDirty(false);
+  setOutput(
+    'جاهز',
+    category === 'playground'
+      ? 'اضغط Ctrl+Enter لتشغيل الملف في Node.js ورؤية مخرجات console.log هنا.'
+      : 'ملف ملخصات Markdown — عدّل براحتك واضغط Ctrl+S للحفظ.',
+    'neutral',
+    'rtl'
+  );
   renderPersonalLists();
 }
 
@@ -240,17 +343,19 @@ function setDirty(isDirty) {
   el('saveStateLabel').textContent = isDirty ? 'تعديلات غير محفوظة' : 'محفوظ على الهارد';
 }
 
-function setOutput(badgeText, text, variant = 'neutral') {
+function setOutput(badgeText, text, variant = 'neutral', dir = 'ltr') {
   const badge = el('outputStatusBadge');
   badge.textContent = badgeText;
-  badge.className = `status-pill ${variant === 'pass' ? 'is-pass' : variant === 'fail' ? 'is-fail' : ''}`;
+  badge.className = `result-badge ${variant === 'pass' ? 'is-pass' : variant === 'fail' ? 'is-fail' : ''}`;
   const body = el('outputBody');
+  body.dir = dir;
   body.textContent = text;
+  el('askErrorBtn').hidden = variant !== 'fail';
   state.lastOutput = text;
 }
 
 async function saveCurrentFile({ silent = false } = {}) {
-  if (!state.activeFile || el('codeEditor').readOnly) return false;
+  if (!state.activeFile || el('editorContainer').hidden) return false;
   const res = await api('/api/file/save', {
     method: 'POST',
     body: JSON.stringify({
@@ -291,23 +396,29 @@ async function runPrimaryAction() {
       return;
     }
 
+    if (report.ok) {
+      state.passedIds.add(`${state.member}:${ch.id}`);
+      renderChallengeList();
+    }
+
     const badge = el('outputStatusBadge');
     badge.textContent = report.ok ? `عاش! ${report.passed}/${report.total} نجحوا` : `نجح ${report.passed} من ${report.total}`;
-    badge.className = `status-pill ${report.ok ? 'is-pass' : 'is-fail'}`;
+    badge.className = `result-badge ${report.ok ? 'is-pass' : 'is-fail'}`;
+    el('askErrorBtn').hidden = report.ok;
 
     const body = el('outputBody');
     body.innerHTML = '';
     const summaryLines = [];
     for (const item of report.results) {
       const div = document.createElement('div');
-      div.className = `case-line ${item.passed ? 'is-pass' : 'is-fail'}`;
+      div.className = `case-row ${item.passed ? 'is-pass' : 'is-fail'}`;
       div.textContent = `${item.passed ? '[PASS]' : '[FAIL]'} ${item.name}`;
       summaryLines.push(`${item.passed ? 'PASS' : 'FAIL'}: ${item.name}${item.message ? ` -> ${item.message}` : ''}`);
       if (!item.passed) {
-        const detail = document.createElement('div');
-        detail.className = 'case-detail';
-        detail.textContent = `${item.message || ''}${item.hint ? `\nHint: ${item.hint}` : ''}`;
-        div.appendChild(detail);
+        const sub = document.createElement('div');
+        sub.className = 'case-sub';
+        sub.textContent = `${item.message || ''}${item.hint ? `\nHint: ${item.hint}` : ''}`;
+        div.appendChild(sub);
       }
       body.appendChild(div);
     }
@@ -316,7 +427,7 @@ async function runPrimaryAction() {
   }
 
   if (state.activeFile?.category === 'playground') {
-    setOutput('جاري التشغيل...', 'Executing in Node...', 'neutral');
+    setOutput('جاري التشغيل...', 'Executing in Node.js...', 'neutral');
     const res = await api('/api/playground/run', {
       method: 'POST',
       body: JSON.stringify({
@@ -347,24 +458,33 @@ async function refreshGitBadge() {
 function appendChatMessage(role, text) {
   const box = el('mentorMessages');
   const div = document.createElement('div');
-  div.className = `msg ${role === 'user' ? 'msg-user' : 'msg-mentor'}`;
-  div.textContent = text;
+  div.className = `chat-msg ${role === 'user' ? 'is-user' : 'is-mentor'}`;
+  div.innerHTML = role === 'user' ? escapeHtml(text) : renderSimpleMarkdown(text);
   box.appendChild(div);
   box.scrollTop = box.scrollHeight;
 }
 
+function openMentorPane() {
+  el('appShell').classList.remove('is-mentor-closed');
+  el('toggleMentorBtn').classList.add('is-pressed');
+  el('toggleMentorBtn').setAttribute('aria-expanded', 'true');
+}
+
 async function sendMentorPrompt(message, mode = 'chat') {
+  openMentorPane();
   if (!state.gemini.hasKey) {
-    el('geminiDialog').showModal();
+    el('geminiSetupPanel').hidden = false;
+    el('geminiKeyInput').focus();
+    showToast('اربط مفتاح Google Gemini المجاني الأول من هنا');
     return;
   }
+
   const cleanMsg = message.trim();
   if (!cleanMsg) return;
 
   appendChatMessage('user', cleanMsg);
   const sendBtn = el('mentorSendBtn');
   sendBtn.disabled = true;
-  sendBtn.textContent = '...';
 
   try {
     const ch = state.challenges.find((c) => c.id === state.activeChallengeId);
@@ -394,18 +514,17 @@ async function sendMentorPrompt(message, mode = 'chat') {
     appendChatMessage('model', res.reply);
   } finally {
     sendBtn.disabled = false;
-    sendBtn.textContent = 'إرسال';
   }
 }
 
 function wireEvents() {
-  // Tabs
-  document.querySelectorAll('.tab-btn').forEach((btn) => {
+  // Segmented Tabs
+  document.querySelectorAll('.seg-btn').forEach((btn) => {
     btn.addEventListener('click', async () => {
       const nextTab = btn.dataset.tab;
       if (nextTab === state.tab) return;
       state.tab = nextTab;
-      document.querySelectorAll('.tab-btn').forEach((b) => {
+      document.querySelectorAll('.seg-btn').forEach((b) => {
         const active = b.dataset.tab === nextTab;
         b.classList.toggle('is-active', active);
         b.setAttribute('aria-selected', String(active));
@@ -421,12 +540,35 @@ function wireEvents() {
     state.member = e.target.value;
     state.activeFile = null;
     await loadState({ keepSelection: false });
-    showToast(`أهلاً يا ${MEMBER_LABELS[state.member] || state.member}!`);
+    showToast(`مساحة ${MEMBER_LABELS[state.member] || state.member}`);
   });
 
-  // Editor events (Tab indent, Ctrl+S, Ctrl+Enter)
+  // Mentor pane toggle
+  el('toggleMentorBtn').addEventListener('click', () => {
+    const closed = el('appShell').classList.toggle('is-mentor-closed');
+    el('toggleMentorBtn').classList.toggle('is-pressed', !closed);
+    el('toggleMentorBtn').setAttribute('aria-expanded', String(!closed));
+  });
+
+  // Brief drawer toggle
+  el('toggleBriefBtn').addEventListener('click', () => {
+    state.briefOpen = !state.briefOpen;
+    el('challengeBrief').hidden = !state.briefOpen;
+    el('toggleBriefLabel').textContent = state.briefOpen ? 'إخفاء الشرح' : 'عرض الشرح';
+  });
+
+  // Editor ergonomics (line numbers sync, Tab, Ctrl+S, Ctrl+Enter)
   const editor = el('codeEditor');
-  editor.addEventListener('input', () => setDirty(true));
+  const gutter = el('lineNumbers');
+  editor.addEventListener('input', () => {
+    setDirty(true);
+    updateLineNumbers();
+  });
+  editor.addEventListener('scroll', () => {
+    gutter.scrollTop = editor.scrollTop;
+  });
+  editor.addEventListener('click', updateCursorPos);
+  editor.addEventListener('keyup', updateCursorPos);
   editor.addEventListener('keydown', async (e) => {
     if (e.key === 'Tab') {
       e.preventDefault();
@@ -435,6 +577,7 @@ function wireEvents() {
       editor.value = `${editor.value.slice(0, start)}  ${editor.value.slice(end)}`;
       editor.selectionStart = editor.selectionEnd = start + 2;
       setDirty(true);
+      updateLineNumbers();
     } else if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 's') {
       e.preventDefault();
       await saveCurrentFile();
@@ -453,9 +596,14 @@ function wireEvents() {
     );
     if (res.ok) {
       el('codeEditor').value = res.content;
+      updateLineNumbers();
       setDirty(false);
-      showToast('تم تحميل أحدث نسخة من الهارد (متزامن مع VS Code)');
+      showToast('تم تحميل أحدث تعديل من الهارد');
     }
+  });
+
+  el('askErrorBtn').addEventListener('click', () => {
+    sendMentorPrompt('فهمني الخطأ اللي طلع في النتيجة دي سببه إيه من غير ما تحرقلي الحل.', 'error');
   });
 
   // Grab challenge
@@ -471,7 +619,7 @@ function wireEvents() {
     }
   });
 
-  // Progressive hints
+  // Hints
   el('hintBtn').addEventListener('click', () => {
     const ch = state.challenges.find((c) => c.id === state.activeChallengeId);
     const hints = ch?.hints || [];
@@ -482,73 +630,60 @@ function wireEvents() {
     box.hidden = false;
     box.innerHTML = hints
       .slice(0, state.revealedHints)
-      .map((h, i) => `<div><strong>Hint ${i + 1}:</strong> ${h}</div>`)
+      .map((h, i) => `<div><strong>Hint ${i + 1}:</strong> ${escapeHtml(h)}</div>`)
       .join('');
   });
 
-  // New Playground / Note
-  const createNewFile = async (category, defaultName, starter) => {
-    const name = window.prompt(category === 'playground' ? 'اسم ملف الجافا سكريبت (مثال: loops.js):' : 'اسم ملف الملخص (مثال: arrays.md):', defaultName);
-    if (!name || !name.trim()) return;
-    const res = await api('/api/file/save', {
-      method: 'POST',
-      body: JSON.stringify({ member: state.member, category, name: name.trim(), content: starter }),
+  // Inline File Creation (No ugly window.prompt!)
+  const bindInlineCreate = (btnId, formId, inputId, category, starter) => {
+    el(btnId).addEventListener('click', () => {
+      const form = el(formId);
+      form.hidden = !form.hidden;
+      if (!form.hidden) el(inputId).focus();
     });
-    if (res.ok) {
-      await loadState({ keepSelection: false });
-      await openPersonalFile(category, res.fileName);
-      showToast(`تم إنشاء ${res.fileName}`);
-    } else {
-      showToast(res.error || 'الاسم غير صالح');
-    }
+    el(formId).addEventListener('submit', async (e) => {
+      e.preventDefault();
+      const raw = el(inputId).value.trim();
+      if (!raw) return;
+      const res = await api('/api/file/save', {
+        method: 'POST',
+        body: JSON.stringify({ member: state.member, category, name: raw, content: starter }),
+      });
+      if (res.ok) {
+        el(inputId).value = '';
+        el(formId).hidden = true;
+        await loadState({ keepSelection: false });
+        await openPersonalFile(category, res.fileName);
+        showToast(`تم إنشاء ${res.fileName}`);
+      } else {
+        showToast(res.error || 'اسم الملف غير صالح');
+      }
+    });
   };
 
-  el('newPlaygroundBtn').addEventListener('click', () =>
-    createNewFile('playground', 'practice.js', '// جرّب كودك هنا ودوس Ctrl+Enter!\nconsole.log("Hello from Playground!");\n')
+  bindInlineCreate(
+    'showNewPlaygroundBtn',
+    'newPlaygroundForm',
+    'newPlaygroundInput',
+    'playground',
+    '// جرّب كودك هنا ودوس Ctrl+Enter\nconsole.log("Hello JS!");\n'
   );
-  el('newNoteBtn').addEventListener('click', () =>
-    createNewFile('notes', 'study-notes.md', '# ملخص اليوم\n\n- حاجة جديدة فهمتها النهاردة:\n')
-  );
+  bindInlineCreate('showNewNoteBtn', 'newNoteForm', 'newNoteInput', 'notes', '# ملخص جديد\n\n- ');
 
-  // Mentor chat & quick chips
-  el('mentorForm').addEventListener('submit', async (e) => {
-    e.preventDefault();
-    const input = el('mentorInput');
-    const msg = input.value;
-    input.value = '';
-    await sendMentorPrompt(msg, 'chat');
+  // Inline Gemini Setup toggle & submit
+  el('toggleKeySetupBtn').addEventListener('click', () => {
+    const panel = el('geminiSetupPanel');
+    panel.hidden = !panel.hidden;
+    if (!panel.hidden) {
+      el('geminiFormFeedback').textContent = state.gemini.hasKey
+        ? `مفتاح محفوظ (${state.gemini.keyPreview}) · ${state.gemini.model}`
+        : '';
+      el('geminiFormFeedback').className = 'form-note';
+      el('geminiKeyInput').focus();
+    }
   });
-
-  document.querySelectorAll('.chip-btn').forEach((btn) => {
-    btn.addEventListener('click', () => {
-      const prompts = {
-        hint: 'اديني Hint صغير على الكود اللي فاتحه دلوقتي من غير ما تديني الحل الكامل.',
-        error: 'فهمني الـ Error أو نتيجة الاختبار اللي طلعتلي دي معناها إيه.',
-        under_hood: 'ارسملي بالـ ASCII إيه اللي بيحصل تحت الكبوت في الكود ده.',
-        roast: 'اعمل Friendly Code Roast للكود ده وقولي إزاي أنضّفه.',
-      };
-      const mode = btn.dataset.mode;
-      sendMentorPrompt(prompts[mode] || 'ساعدني أفهم الكود ده', mode);
-    });
-  });
-
-  el('clearChatBtn').addEventListener('click', () => {
-    state.chatHistory = [];
-    el('mentorMessages').innerHTML = '<div class="msg msg-mentor">صفحة جديدة! اسألني في أي وقت.</div>';
-  });
-
-  // Dialog close buttons
-  document.querySelectorAll('[data-close-dialog]').forEach((btn) => {
-    btn.addEventListener('click', () => el(btn.dataset.closeDialog).close());
-  });
-
-  // Gemini settings modal
-  el('openGeminiBtn').addEventListener('click', () => {
-    el('geminiFormFeedback').textContent = state.gemini.hasKey
-      ? `في مفتاح محفوظ حاليًا (${state.gemini.keyPreview}) على موديل ${state.gemini.model}.`
-      : '';
-    el('geminiFormFeedback').className = 'feedback-line';
-    el('geminiDialog').showModal();
+  el('closeKeySetupBtn').addEventListener('click', () => {
+    el('geminiSetupPanel').hidden = true;
   });
 
   el('geminiForm').addEventListener('submit', async (e) => {
@@ -557,8 +692,8 @@ function wireEvents() {
     const fb = el('geminiFormFeedback');
     btn.disabled = true;
     btn.textContent = 'جاري الاختبار...';
-    fb.textContent = 'بنتأكد من المفتاح ونختار أسرع موديل Flash متاح...';
-    fb.className = 'feedback-line';
+    fb.textContent = 'بنتأكد من المفتاح ونختار أسرع موديل Flash...';
+    fb.className = 'form-note';
 
     try {
       const res = await api('/api/gemini/config', {
@@ -570,7 +705,7 @@ function wireEvents() {
       });
       if (!res.ok) {
         fb.textContent = res.error || 'المفتاح مشتغلش — اتأكد إنك نسخته كامل.';
-        fb.className = 'feedback-line is-error';
+        fb.className = 'form-note is-error';
         return;
       }
       state.gemini = { hasKey: true, keyPreview: res.keyPreview, model: res.model };
@@ -584,16 +719,47 @@ function wireEvents() {
         select.appendChild(opt);
       }
       el('geminiKeyInput').value = '';
-      renderTopbar();
-      fb.textContent = `تم الربط بنجاح! الموديل الشغال: ${res.model}`;
-      showToast('الـ AI Mentor جاهز معاك!');
+      renderMentorSetupState();
+      showToast(`الـ Mentor جاهز (${res.model})`);
     } finally {
       btn.disabled = false;
-      btn.textContent = 'اختبار وحفظ المفتاح';
+      btn.textContent = 'اختبار وتفعيل الـ Mentor';
     }
   });
 
-  // Pull friends updates
+  // Mentor chat & quick pills
+  el('mentorForm').addEventListener('submit', async (e) => {
+    e.preventDefault();
+    const input = el('mentorInput');
+    const msg = input.value;
+    input.value = '';
+    await sendMentorPrompt(msg, 'chat');
+  });
+
+  document.querySelectorAll('.pill-action').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      const prompts = {
+        hint: 'اديني تلميح ذكي على الكود اللي فاتحه دلوقتي من غير الحل الكامل.',
+        error: 'فهمني الـ Error أو نتيجة الاختبار اللي طلعتلي دي.',
+        under_hood: 'ارسملي بالـ ASCII إيه اللي بيحصل تحت الكبوت في الكود ده.',
+        roast: 'اعمل Friendly Code Roast للكود ده وقولي إزاي أنضّفه.',
+      };
+      const mode = btn.dataset.mode;
+      sendMentorPrompt(prompts[mode] || 'ساعدني أفهم الكود ده', mode);
+    });
+  });
+
+  el('clearChatBtn').addEventListener('click', () => {
+    state.chatHistory = [];
+    el('mentorMessages').innerHTML = '<div class="chat-msg is-mentor">صفحة جديدة! اسألني في أي وقت.</div>';
+  });
+
+  // Dialog close
+  document.querySelectorAll('[data-close-dialog]').forEach((btn) => {
+    btn.addEventListener('click', () => el(btn.dataset.closeDialog).close());
+  });
+
+  // Pull & Smart Scoped Git Sync
   el('pullBtn').addEventListener('click', async () => {
     const btn = el('pullBtn');
     btn.disabled = true;
@@ -606,7 +772,6 @@ function wireEvents() {
     }
   });
 
-  // Smart Scoped Git Sync modal
   el('openSyncBtn').addEventListener('click', async () => {
     if (state.dirty) await saveCurrentFile({ silent: true });
     const git = await api(`/api/git/status?member=${encodeURIComponent(state.member)}`);
@@ -617,18 +782,18 @@ function wireEvents() {
     list.innerHTML = '';
     const changes = git.memberChanges || [];
     if (changes.length === 0) {
-      list.innerHTML = '<p class="meta-text">مفيش تعديلات جديدة في فولدرك دلوقتي — كل شغلك متسجل.</p>';
+      list.innerHTML = '<div class="dialog-note">مفيش تعديلات جديدة في فولدرك دلوقتي.</div>';
     } else {
       for (const item of changes) {
         const row = document.createElement('div');
-        row.className = 'sync-file-row';
-        row.innerHTML = `<span dir="ltr">${item.path}</span><span class="item-tag">${item.status}</span>`;
+        row.className = 'sync-row';
+        row.innerHTML = `<span dir="ltr">${escapeHtml(item.path)}</span><span class="mono-meta">${escapeHtml(item.status)}</span>`;
         list.appendChild(row);
       }
     }
     el('syncCommitInput').value = git.suggestedMessage || `${state.member}: study update`;
     el('syncFeedback').textContent = '';
-    el('syncFeedback').className = 'feedback-line';
+    el('syncFeedback').className = 'form-note';
     el('confirmSyncBtn').disabled = changes.length === 0;
     el('syncDialog').showModal();
   });
@@ -640,7 +805,7 @@ function wireEvents() {
     btn.disabled = true;
     btn.textContent = 'جاري الرفع...';
     fb.textContent = 'جاري حفظ التعديلات وسحب تحديثات صحابك ثم الرفع...';
-    fb.className = 'feedback-line';
+    fb.className = 'form-note';
     try {
       const res = await api('/api/git/sync', {
         method: 'POST',
@@ -650,7 +815,7 @@ function wireEvents() {
         }),
       });
       fb.textContent = res.message || (res.ok ? 'تم الرفع!' : 'فشل الرفع');
-      fb.className = `feedback-line ${res.ok ? '' : 'is-error'}`;
+      fb.className = `form-note ${res.ok ? '' : 'is-error'}`;
       if (res.ok) {
         showToast(res.message);
         await refreshGitBadge();
