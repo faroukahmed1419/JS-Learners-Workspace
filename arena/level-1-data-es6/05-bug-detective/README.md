@@ -23,9 +23,12 @@
 </div>
 
 ```text
-غلط (Mutation):              صح (Immutable Copy):
-order.couponUsed = true;     return { ...order, couponUsed: true, finalPrice };
-return order;                // عملنا Object جديد في مكان جديد في الـ Heap!
+// Wrong (mutates original object in Heap):
+order.couponUsed = true;
+return order;
+
+// Right (immutable shallow copy):
+return { ...order, couponUsed: true, finalPrice };
 ```
 
 <div dir="rtl">

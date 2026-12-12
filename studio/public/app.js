@@ -210,15 +210,42 @@ async function loadState({ keepSelection = true } = {}) {
   }
 }
 
+function setMemberMenuOpen(open) {
+  el('memberMenu').hidden = !open;
+  el('memberMenuBtn').setAttribute('aria-expanded', String(open));
+}
+
 function renderTopbar() {
-  const select = el('memberSelect');
-  select.innerHTML = '';
+  const currentLabel = MEMBER_LABELS[state.member] || state.member;
+  el('memberLabel').textContent = currentLabel;
+  el('memberAvatar').textContent = currentLabel.trim().charAt(0);
+
+  const menu = el('memberMenu');
+  menu.innerHTML = '';
   for (const m of state.members) {
-    const opt = document.createElement('option');
-    opt.value = m;
-    opt.textContent = MEMBER_LABELS[m] || m;
-    opt.selected = m === state.member;
-    select.appendChild(opt);
+    const label = MEMBER_LABELS[m] || m;
+    const selected = m === state.member;
+    const item = document.createElement('button');
+    item.type = 'button';
+    item.role = 'menuitemradio';
+    item.setAttribute('aria-checked', String(selected));
+    item.className = `dropdown-item ${selected ? 'is-selected' : ''}`;
+    item.innerHTML = `
+      <span class="dropdown-item-left">
+        <span class="member-avatar">${escapeHtml(label.trim().charAt(0))}</span>
+        <span>${escapeHtml(label)}</span>
+      </span>
+      ${selected ? '<svg class="dropdown-check" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><polyline points="20 6 9 17 4 12"/></svg>' : ''}
+    `;
+    item.addEventListener('click', async () => {
+      setMemberMenuOpen(false);
+      if (m === state.member) return;
+      state.member = m;
+      state.activeFile = null;
+      await loadState({ keepSelection: false });
+      showToast(`مساحة ${label}`);
+    });
+    menu.appendChild(item);
   }
 
   el('branchBadge').textContent = `branch: ${state.git?.branch || 'local'}`;
@@ -233,6 +260,7 @@ function renderTopbar() {
 function renderMentorSetupState() {
   const connected = Boolean(state.gemini?.hasKey);
   el('mentorStatusDot').classList.toggle('is-online', connected);
+  el('mentorDrawerDot').classList.toggle('is-online', connected);
   el('mentorModelTag').textContent = connected ? state.gemini.model : 'غير متصل';
   el('geminiSetupPanel').hidden = connected;
   el('closeKeySetupBtn').hidden = !connected;
@@ -537,6 +565,12 @@ async function sendMentorPrompt(message, mode = 'chat') {
 
   try {
     const ch = state.challenges.find((c) => c.id === state.activeChallengeId);
+    const activeCode =
+      state.activeFile && !el('codingView').hidden
+        ? el('codeEditor').value
+        : ch
+          ? `// Challenge not grabbed yet: ${ch.id}\n// Summary: ${ch.summaryAr || ch.title}\n`
+          : '';
     const res = await api('/api/gemini/chat', {
       method: 'POST',
       body: JSON.stringify({
@@ -546,9 +580,9 @@ async function sendMentorPrompt(message, mode = 'chat') {
         context: {
           member: state.member,
           surface: state.tab,
-          fileName: state.activeFile?.name || '',
+          fileName: state.activeFile?.name || (ch ? `${ch.id}.js` : ''),
           challengeTitle: state.tab === 'arena' && ch ? `${ch.id} (${ch.title})` : '',
-          code: el('codeEditor').value,
+          code: activeCode,
           lastOutput: state.lastOutput,
         },
       }),
@@ -583,11 +617,14 @@ function wireEvents() {
     });
   });
 
-  el('memberSelect').addEventListener('change', async (e) => {
-    state.member = e.target.value;
-    state.activeFile = null;
-    await loadState({ keepSelection: false });
-    showToast(`مساحة ${MEMBER_LABELS[state.member] || state.member}`);
+  el('memberMenuBtn').addEventListener('click', (e) => {
+    e.stopPropagation();
+    setMemberMenuOpen(el('memberMenu').hidden);
+  });
+  document.addEventListener('click', (e) => {
+    if (!el('memberDropdown').contains(e.target)) {
+      setMemberMenuOpen(false);
+    }
   });
 
   window.addEventListener('focus', async () => {
@@ -609,7 +646,10 @@ function wireEvents() {
   el('closeMentorBtn').addEventListener('click', () => setMentorOpen(false));
   el('drawerBackdrop').addEventListener('click', () => setMentorOpen(false));
   document.addEventListener('keydown', (e) => {
-    if (e.key === 'Escape' && !el('mentorDrawer').hidden) setMentorOpen(false);
+    if (e.key === 'Escape') {
+      if (!el('mentorDrawer').hidden) setMentorOpen(false);
+      if (!el('memberMenu').hidden) setMemberMenuOpen(false);
+    }
   });
 
   el('toggleBriefBtn').addEventListener('click', () => {

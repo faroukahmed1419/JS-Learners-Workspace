@@ -16,8 +16,11 @@
 </div>
 
 ```text
-songs ──► .filter(تصفية) ──► .map(استخراج الـ title) ──► Array جديدة نضيفة!
-songs ──► .reduce((sum, song) => sum + song.minutes, 0) ──► رقم واحد!
+songs
+  .filter(s => s.mood === 'focus' && s.minutes >= 2)
+  .map(s => s.title)           // -> brand new Array!
+
+songs.reduce((sum, s) => sum + s.minutes, 0)  // -> single Number!
 ```
 
 <div dir="rtl">

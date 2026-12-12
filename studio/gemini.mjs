@@ -198,28 +198,55 @@ export async function askGeminiMentor(
     },
   };
 
-  const res = await fetchImpl(`${GEMINI_API_BASE}/models/${encodeURIComponent(model)}:generateContent`, {
-    method: 'POST',
-    headers: {
-      'Content-Type': 'application/json',
-      'x-goog-api-key': apiKey,
-    },
-    body: JSON.stringify(payload),
-  });
+  const callModel = async (targetModel) =>
+    fetchImpl(`${GEMINI_API_BASE}/models/${encodeURIComponent(targetModel)}:generateContent`, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        'x-goog-api-key': apiKey,
+      },
+      body: JSON.stringify(payload),
+    });
+
+  let activeModel = model;
+  let res = await callModel(activeModel);
+
+  // If the selected model is temporarily overloaded (503), try one fallback Flash model automatically
+  if (res.status === 503) {
+    try {
+      const available = await listAvailableModels(apiKey, fetchImpl);
+      const fallback = available.find((m) => m.id !== activeModel && /flash/i.test(m.id));
+      if (fallback) {
+        activeModel = fallback.id;
+        res = await callModel(activeModel);
+      }
+    } catch {
+      // Keep original 503 handling below
+    }
+  }
 
   if (res.status === 429) {
-    throw new Error('وصلت للحد المجاني المؤقت (Rate Limit 429). استنى دقيقة وجرّب تاني أو بدّل لموديل Flash تاني من الإعدادات.');
+    throw new Error('وصلت للحد المجاني المؤقت (429). استنى دقيقة وجرّب تاني أو بدّل لموديل تاني من زرار المفتاح.');
+  }
+  if (res.status === 503) {
+    throw new Error(`سيرفرات جوجل عليها ضغط لحظي دلوقتي على موديل ${activeModel}. استنى ثواني وجرّب تبعت سؤالك تاني أو اختار موديل تاني من زرار المفتاح.`);
   }
   if (!res.ok) {
-    const errText = await res.text().catch(() => '');
-    throw new Error(`Gemini API error (HTTP ${res.status}): ${errText.slice(0, 200)}`);
+    let cleanMsg = `HTTP ${res.status}`;
+    try {
+      const errJson = await res.json();
+      if (errJson?.error?.message) cleanMsg = errJson.error.message;
+    } catch {
+      // ignore parse failure
+    }
+    throw new Error(`تعذر الاتصال بـ Gemini (${cleanMsg}). تأكد من المفتاح والإنترنت وجرّب تاني.`);
   }
 
   const data = await res.json();
   const reply = data?.candidates?.[0]?.content?.parts?.map((p) => p.text || '').join('') || '';
   if (!reply) {
-    throw new Error('الـ Mentor مرجعش رد واضح المرة دي — جرّب تصيغ سؤالك تاني.');
+    throw new Error('المرشد مرجعش رد واضح المرة دي — جرّب تصيغ سؤالك تاني.');
   }
 
-  return { ok: true, model, reply };
+  return { ok: true, model: activeModel, reply };
 }

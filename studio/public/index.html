@@ -27,11 +27,14 @@
     </div>
 
     <div class="topbar-end">
-      <label class="member-pill" for="memberSelect">
-        <span class="member-dot" aria-hidden="true"></span>
-        <span class="sr-only">اختيار العضو</span>
-        <select id="memberSelect" aria-label="اختيار العضو"></select>
-      </label>
+      <div class="member-dropdown" id="memberDropdown">
+        <button id="memberMenuBtn" class="member-pill" type="button" aria-haspopup="menu" aria-expanded="false">
+          <span class="member-avatar" id="memberAvatar" aria-hidden="true">أ</span>
+          <span id="memberLabel">أبو كمال</span>
+          <svg class="ico ico-chevron" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg>
+        </button>
+        <div id="memberMenu" class="dropdown-menu" role="menu" aria-label="اختيار العضو" hidden></div>
+      </div>
 
       <button id="openSyncBtn" class="tb-btn" type="button" title="رفع شغلك أو سحب تحديثات صحابك">
         <svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="18" cy="18" r="3"/><circle cx="6" cy="6" r="3"/><path d="M13 6h3a2 2 0 0 1 2 2v7"/><path d="M6 9v12"/></svg>
@@ -96,7 +99,7 @@
         <div class="intro-inner">
           <div class="intro-meta-row">
             <span id="introLevel" class="intro-level">المستوى 0 · الأساسيات</span>
-            <span id="introExports" class="mono-meta" dir="ltr"></span>
+            <code id="introExports" class="intro-export-tag" dir="ltr"></code>
           </div>
           <h1 id="introTitle">فاتورة الشاورما</h1>
           <p id="introSummary" class="intro-summary"></p>
@@ -204,16 +207,19 @@
   <div id="drawerBackdrop" class="drawer-backdrop" hidden></div>
   <aside id="mentorDrawer" class="mentor-drawer" aria-label="المرشد الذكي" hidden>
     <div class="drawer-head">
-      <div class="mentor-id">
+      <div class="drawer-head-top">
         <h2>المرشد الذكي</h2>
-        <span id="mentorModelTag" class="mono-meta">غير متصل</span>
+        <div class="drawer-actions">
+          <button id="toggleKeySetupBtn" class="inline-action" type="button">المفتاح</button>
+          <button id="clearChatBtn" class="inline-action" type="button">مسح</button>
+          <button id="closeMentorBtn" class="tb-icon-btn" type="button" aria-label="إغلاق المرشد">
+            <svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M18 6 6 18"/><path d="m6 6 12 12"/></svg>
+          </button>
+        </div>
       </div>
-      <div class="drawer-actions">
-        <button id="toggleKeySetupBtn" class="inline-action" type="button">مفتاح جوجل</button>
-        <button id="clearChatBtn" class="inline-action" type="button">مسح</button>
-        <button id="closeMentorBtn" class="tb-icon-btn" type="button" aria-label="إغلاق المرشد">
-          <svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M18 6 6 18"/><path d="m6 6 12 12"/></svg>
-        </button>
+      <div class="drawer-model-row">
+        <span id="mentorDrawerDot" class="status-dot" aria-hidden="true"></span>
+        <span id="mentorModelTag" class="mono-meta" dir="ltr">غير متصل</span>
       </div>
     </div>
 

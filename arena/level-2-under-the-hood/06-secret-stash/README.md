@@ -18,12 +18,11 @@
 </div>
 
 ```text
-createStash(100) بتخلص تنفيذها...
-بس الدوال اللي رجعت (deposit, withdraw, balance)
-لسه ماسكة "شنطة سرية" (Closure) جواها:
-  ┌──────────────────────────┐
-  │  let current = 100;      │  ◄── محدش بره يقدر يلمسه مباشرة!
-  └──────────────────────────┘
+createStash(100) finishes running...
+but { deposit, withdraw, balance } keep a private Closure backpack:
+  +------------------------+
+  |  let current = 100;    |  <- private! unreachable from outside
+  +------------------------+
 ```
 
 <div dir="rtl">

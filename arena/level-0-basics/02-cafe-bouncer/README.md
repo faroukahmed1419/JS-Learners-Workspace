@@ -20,10 +20,10 @@
 </div>
 
 ```text
-مقلب JS الشهير:
-if ("true" == true)   // false!
-if (visitor.isMember) // "false" (كنص!) بتطلع Truthy!
-الحل الآمن: visitor.isMember === true
+// Strict equality beats loose equality:
+if ("true" == true)    // false!
+if ("false")           // true! (non-empty string is truthy)
+visitor.isMember === true  // Safe & exact!
 ```
 
 <div dir="rtl">

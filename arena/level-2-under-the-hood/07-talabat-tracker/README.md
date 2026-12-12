@@ -21,10 +21,10 @@
 
 ```text
 Attempt 1: await fetchStatus(orderId)
-   ├── نجح؟ ──► return { ok: true, orderId, status, etaMinutes }
-   └── فشل؟ ──► Attempt 2: await fetchStatus(orderId)
-                  ├── نجح؟ ──► return { ok: true, orderId, status, etaMinutes }
-                  └── فشل؟ ──► return { ok: false, orderId, error: err.message }
+  |-- resolves -> { ok: true, orderId, status, etaMinutes }
+  +-- rejects  -> Attempt 2: await fetchStatus(orderId)
+                    |-- resolves -> { ok: true, orderId, status, etaMinutes }
+                    +-- rejects  -> { ok: false, orderId, error: err.message }
 ```
 
 <div dir="rtl">

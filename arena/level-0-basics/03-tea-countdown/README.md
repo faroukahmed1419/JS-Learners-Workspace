@@ -18,9 +18,10 @@
 </div>
 
 ```text
-ليه لازم نفحص (i % 15 === 0) الأول؟
-لو فحصت (i % 3 === 0) الأول:
-الرقم 15 هيدخل في شرط الـ 3 ويرجع 'STRETCH' ومش هيوصل أبدًا لـ 'SHAI_BREAK'!
+// Order matters! Check 15 BEFORE 3 or 5:
+i = 15
+  ├── i % 15 === 0  -> 'SHAI_BREAK'  (correct!)
+  └── if i % 3 === 0 came first -> 'STRETCH' (bug!)
 ```
 
 <div dir="rtl">

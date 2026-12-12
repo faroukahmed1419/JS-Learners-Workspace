@@ -20,9 +20,9 @@
 </div>
 
 ```text
-مقلب شائع في JS:
-(100 / 3).toFixed(2)  ──►  "33.33"  (ده String مش Number!)
-Number((100 / 3).toFixed(2))  ──►  33.33  (كده بقى Number مظبوط!)
+// Common JS trap:
+(100 / 3).toFixed(2)          // -> "33.33"  (String!)
+Number((100 / 3).toFixed(2))  // ->  33.33   (Number!)
 ```
 
 <div dir="rtl">
