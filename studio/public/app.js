@@ -10,6 +10,9 @@ const LEVEL_LABELS = {
   'Level 2 - Under the Hood': 'المستوى 2 · تحت الكبوت',
 };
 
+const JS_TOKEN_RE =
+  /(\/\/[^\n]*|\/\*[\s\S]*?\*\/)|(`(?:\\.|[^`\\])*`|'(?:\\.|[^'\\])*'|"(?:\\.|[^"\\])*")|\b(const|let|var|function|return|if|else|for|while|of|in|async|await|try|catch|finally|throw|new|export|import|from|default|true|false|null|undefined)\b|\b(\d+(?:\.\d+)?)\b|\b([A-Za-z_$][\w$]*)(?=\s*\()/g;
+
 const state = {
   tab: 'arena',
   member: localStorage.getItem('js_squad_member') || 'abokamal',
@@ -25,6 +28,7 @@ const state = {
   dirty: false,
   lastOutput: '',
   chatHistory: [],
+  editorFontSize: Number(localStorage.getItem('js_squad_font_size')) || 16,
 };
 
 const el = (id) => document.getElementById(id);
@@ -58,6 +62,31 @@ function escapeHtml(str) {
     .replace(/>/g, '&gt;');
 }
 
+function highlightJs(code) {
+  let out = '';
+  let lastIndex = 0;
+  JS_TOKEN_RE.lastIndex = 0;
+  let match;
+  while ((match = JS_TOKEN_RE.exec(code)) !== null) {
+    if (match.index > lastIndex) {
+      out += escapeHtml(code.slice(lastIndex, match.index));
+    }
+    const [full, comment, str, kw, num, fn] = match;
+    if (comment) out += `<span class="tok-com">${escapeHtml(comment)}</span>`;
+    else if (str) out += `<span class="tok-str">${escapeHtml(str)}</span>`;
+    else if (kw) out += `<span class="tok-kw">${escapeHtml(kw)}</span>`;
+    else if (num) out += `<span class="tok-num">${escapeHtml(num)}</span>`;
+    else if (fn) out += `<span class="tok-fn">${escapeHtml(fn)}</span>`;
+    else out += escapeHtml(full);
+    lastIndex = match.index + full.length;
+  }
+  if (lastIndex < code.length) {
+    out += escapeHtml(code.slice(lastIndex));
+  }
+  // Trailing newline keeps pre scrollHeight synced with textarea
+  return `${out}\n`;
+}
+
 function renderSimpleMarkdown(text) {
   return escapeHtml(text)
     .replace(/```[a-z]*\n([\s\S]*?)```/g, '<pre><code>$1</code></pre>')
@@ -80,13 +109,22 @@ function parseChallengeReadme(md) {
   return { bullets: bullets.slice(0, 5), diagram };
 }
 
-function updateLineNumbers() {
+function syncEditorView() {
   const editor = el('codeEditor');
   const gutter = el('lineNumbers');
-  const lines = editor.value.split('\n').length;
-  let out = '';
-  for (let i = 1; i <= lines; i++) out += (i === 1 ? '' : '\n') + i;
-  gutter.textContent = out;
+  const highlight = el('codeHighlight');
+  const code = editor.value;
+
+  const lines = code.split('\n').length;
+  let nums = '';
+  for (let i = 1; i <= lines; i++) nums += (i === 1 ? '' : '\n') + i;
+  gutter.textContent = nums;
+
+  const isJs = state.activeFile?.name?.endsWith('.js');
+  highlight.innerHTML = isJs ? highlightJs(code) : `${escapeHtml(code)}\n`;
+  highlight.scrollTop = editor.scrollTop;
+  highlight.scrollLeft = editor.scrollLeft;
+  gutter.scrollTop = editor.scrollTop;
   updateCursorPos();
 }
 
@@ -95,6 +133,14 @@ function updateCursorPos() {
   const before = editor.value.slice(0, editor.selectionStart);
   const lines = before.split('\n');
   el('cursorPos').textContent = `Ln ${lines.length}, Col ${lines[lines.length - 1].length + 1}`;
+}
+
+function applyEditorFontSize(size) {
+  const clamped = Math.min(22, Math.max(13, size));
+  state.editorFontSize = clamped;
+  document.documentElement.style.setProperty('--editor-font-size', `${clamped}px`);
+  el('fontSizeLabel').textContent = `${clamped}px`;
+  localStorage.setItem('js_squad_font_size', String(clamped));
 }
 
 function setConsoleExpanded(expanded) {
@@ -115,6 +161,7 @@ function setMentorOpen(open) {
 function initTheme() {
   const saved = localStorage.getItem('js_squad_theme') || 'dark';
   applyTheme(saved);
+  applyEditorFontSize(state.editorFontSize);
   el('themeToggleBtn').addEventListener('click', () => {
     const next = document.documentElement.dataset.theme === 'dark' ? 'light' : 'dark';
     applyTheme(next);
@@ -195,7 +242,7 @@ function renderChallengeList() {
   const container = el('challengeList');
   container.innerHTML = '';
   const grabbedCount = state.challenges.filter((c) => c.grabbed).length;
-  el('arenaProgressText').textContent = `${grabbedCount}/${state.challenges.length}`;
+  el('arenaProgressText').textContent = `${grabbedCount} / ${state.challenges.length}`;
 
   const grouped = new Map();
   for (const ch of state.challenges) {
@@ -267,10 +314,10 @@ async function selectChallenge(challengeId) {
   const bulletsHtml = bullets.length ? `<ul>${bullets.map((b) => `<li>${renderSimpleMarkdown(b)}</li>`).join('')}</ul>` : '';
 
   if (!ch.grabbed) {
-    // Calm Editorial Reading Mode (Zero clutter!)
     el('challengeIntroView').hidden = false;
     el('codingView').hidden = true;
     el('introLevel').textContent = LEVEL_LABELS[ch.level] || ch.level;
+    el('introExports').textContent = `export: ${(ch.exports || []).join(', ')}`;
     el('introTitle').textContent = ch.titleAr || ch.title;
     el('introSummary').textContent = ch.summaryAr || '';
     el('introBullets').innerHTML = bulletsHtml;
@@ -282,13 +329,12 @@ async function selectChallenge(challengeId) {
     return;
   }
 
-  // Distraction-Free Coding Mode
   el('challengeIntroView').hidden = true;
   el('codingView').hidden = false;
   el('activeTitle').textContent = ch.titleAr || ch.title;
   el('activeFilePath').textContent = `squad/${state.member}/challenges/${ch.id}.js`;
   el('toggleBriefBtn').hidden = false;
-  el('challengeBrief').hidden = true; // Collapsed by default so editor gets full focus!
+  el('challengeBrief').hidden = true;
 
   el('challengeSummary').textContent = ch.summaryAr || '';
   el('challengeDetails').innerHTML = bulletsHtml;
@@ -307,7 +353,7 @@ async function selectChallenge(challengeId) {
     `/api/file?member=${encodeURIComponent(state.member)}&category=challenges&name=${encodeURIComponent(`${ch.id}.js`)}`
   );
   el('codeEditor').value = fileRes.content || '';
-  updateLineNumbers();
+  syncEditorView();
   setDirty(false);
   setOutput('جاهز', 'اضغط Ctrl+Enter أو "فحص الحل" لتشغيل الاختبارات.', 'neutral', 'rtl');
   setConsoleExpanded(false);
@@ -330,7 +376,7 @@ async function openPersonalFile(category, name) {
     `/api/file?member=${encodeURIComponent(state.member)}&category=${encodeURIComponent(category)}&name=${encodeURIComponent(name)}`
   );
   el('codeEditor').value = fileRes.ok ? fileRes.content : '';
-  updateLineNumbers();
+  syncEditorView();
   setDirty(false);
   setOutput(
     'جاهز',
@@ -521,7 +567,6 @@ async function sendMentorPrompt(message, mode = 'chat') {
 }
 
 function wireEvents() {
-  // Tabs
   document.querySelectorAll('.nav-tab').forEach((btn) => {
     btn.addEventListener('click', async () => {
       const nextTab = btn.dataset.tab;
@@ -538,7 +583,6 @@ function wireEvents() {
     });
   });
 
-  // Member switcher
   el('memberSelect').addEventListener('change', async (e) => {
     state.member = e.target.value;
     state.activeFile = null;
@@ -546,7 +590,6 @@ function wireEvents() {
     showToast(`مساحة ${MEMBER_LABELS[state.member] || state.member}`);
   });
 
-  // Auto-sync from VS Code when returning to tab (if no unsaved browser edits!)
   window.addEventListener('focus', async () => {
     if (!state.activeFile || state.dirty) return;
     const res = await api(
@@ -554,43 +597,40 @@ function wireEvents() {
     ).catch(() => null);
     if (res?.ok && res.content !== el('codeEditor').value) {
       el('codeEditor').value = res.content;
-      updateLineNumbers();
+      syncEditorView();
       showToast('تم تحديث الملف تلقائيًا من الهارد');
     }
   });
 
-  // Mentor Drawer open/close + Escape key
-  el('toggleMentorBtn').addEventListener('click', () => {
-    setMentorOpen(el('mentorDrawer').hidden);
-  });
+  el('fontDecBtn').addEventListener('click', () => applyEditorFontSize(state.editorFontSize - 1));
+  el('fontIncBtn').addEventListener('click', () => applyEditorFontSize(state.editorFontSize + 1));
+
+  el('toggleMentorBtn').addEventListener('click', () => setMentorOpen(el('mentorDrawer').hidden));
   el('closeMentorBtn').addEventListener('click', () => setMentorOpen(false));
   el('drawerBackdrop').addEventListener('click', () => setMentorOpen(false));
   document.addEventListener('keydown', (e) => {
-    if (e.key === 'Escape' && !el('mentorDrawer').hidden) {
-      setMentorOpen(false);
-    }
+    if (e.key === 'Escape' && !el('mentorDrawer').hidden) setMentorOpen(false);
   });
 
-  // On-demand Brief toggle
   el('toggleBriefBtn').addEventListener('click', () => {
     el('challengeBrief').hidden = !el('challengeBrief').hidden;
   });
 
-  // Console collapse toggle
   el('toggleConsoleBtn').addEventListener('click', () => {
-    const collapsed = el('consolePane').classList.contains('is-collapsed');
-    setConsoleExpanded(collapsed);
+    setConsoleExpanded(el('consolePane').classList.contains('is-collapsed'));
   });
 
-  // Editor ergonomics
   const editor = el('codeEditor');
   const gutter = el('lineNumbers');
+  const highlight = el('codeHighlight');
   editor.addEventListener('input', () => {
     setDirty(true);
-    updateLineNumbers();
+    syncEditorView();
   });
   editor.addEventListener('scroll', () => {
     gutter.scrollTop = editor.scrollTop;
+    highlight.scrollTop = editor.scrollTop;
+    highlight.scrollLeft = editor.scrollLeft;
   });
   editor.addEventListener('click', updateCursorPos);
   editor.addEventListener('keyup', updateCursorPos);
@@ -602,7 +642,7 @@ function wireEvents() {
       editor.value = `${editor.value.slice(0, start)}  ${editor.value.slice(end)}`;
       editor.selectionStart = editor.selectionEnd = start + 2;
       setDirty(true);
-      updateLineNumbers();
+      syncEditorView();
     } else if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 's') {
       e.preventDefault();
       await saveCurrentFile();
@@ -618,7 +658,6 @@ function wireEvents() {
     sendMentorPrompt('فهمني الخطأ اللي طلع في النتيجة دي سببه إيه من غير ما تحرقلي الحل.', 'error');
   });
 
-  // Grab challenge
   el('grabBtn').addEventListener('click', async () => {
     if (!state.activeChallengeId) return;
     const res = await api('/api/arena/grab', {
@@ -631,7 +670,6 @@ function wireEvents() {
     }
   });
 
-  // Hints
   el('hintBtn').addEventListener('click', () => {
     const ch = state.challenges.find((c) => c.id === state.activeChallengeId);
     const hints = ch?.hints || [];
@@ -646,7 +684,6 @@ function wireEvents() {
       .join('');
   });
 
-  // Inline file creation
   const bindInlineCreate = (btnId, formId, inputId, category, starter) => {
     el(btnId).addEventListener('click', () => {
       const form = el(formId);
@@ -678,11 +715,10 @@ function wireEvents() {
     'newPlaygroundForm',
     'newPlaygroundInput',
     'playground',
-    '// جرّب كودك هنا ودوس Ctrl+Enter\nconsole.log("Hello JS!");\n'
+    '// Try any JS snippet here and press Ctrl+Enter\nconsole.log("Hello JS!");\n'
   );
   bindInlineCreate('showNewNoteBtn', 'newNoteForm', 'newNoteInput', 'notes', '# ملخص جديد\n\n- ');
 
-  // Gemini Setup
   el('toggleKeySetupBtn').addEventListener('click', () => {
     const panel = el('geminiSetupPanel');
     panel.hidden = !panel.hidden;
@@ -732,14 +768,13 @@ function wireEvents() {
       }
       el('geminiKeyInput').value = '';
       renderMentorSetupState();
-      showToast(`الـ Mentor جاهز (${res.model})`);
+      showToast(`المرشد جاهز (${res.model})`);
     } finally {
       btn.disabled = false;
-      btn.textContent = 'اختبار وتفعيل الـ Mentor';
+      btn.textContent = 'اختبار وتفعيل المرشد';
     }
   });
 
-  // Mentor chat
   el('mentorForm').addEventListener('submit', async (e) => {
     e.preventDefault();
     const input = el('mentorInput');
@@ -754,7 +789,7 @@ function wireEvents() {
         hint: 'اديني تلميح ذكي على الكود اللي فاتحه دلوقتي من غير الحل الكامل.',
         error: 'فهمني الـ Error أو نتيجة الاختبار اللي طلعتلي دي.',
         under_hood: 'ارسملي بالـ ASCII إيه اللي بيحصل تحت الكبوت في الكود ده.',
-        roast: 'اعمل Friendly Code Roast للكود ده وقولي إزاي أنضّفه.',
+        roast: 'اعمل مراجعة لطيفة للكود ده وقولي إزاي أنضّفه.',
       };
       const mode = btn.dataset.mode;
       sendMentorPrompt(prompts[mode] || 'ساعدني أفهم الكود ده', mode);
@@ -770,7 +805,6 @@ function wireEvents() {
     btn.addEventListener('click', () => el(btn.dataset.closeDialog).close());
   });
 
-  // Pull & Git Sync
   el('pullBtn').addEventListener('click', async () => {
     const btn = el('pullBtn');
     btn.disabled = true;
@@ -833,7 +867,7 @@ function wireEvents() {
       }
     } finally {
       btn.disabled = false;
-      btn.textContent = 'Commit + Pull + Push';
+      btn.textContent = 'حفظ ورفع الشغل';
     }
   });
 }
