@@ -22,7 +22,6 @@ const state = {
   activeChallengeId: null,
   activeFile: null,
   revealedHints: 0,
-  briefOpen: true,
   dirty: false,
   lastOutput: '',
   chatHistory: [],
@@ -37,7 +36,7 @@ function showToast(msg) {
   clearTimeout(showToast._t);
   showToast._t = setTimeout(() => {
     toast.hidden = true;
-  }, 2800);
+  }, 2600);
 }
 
 async function api(url, options = {}) {
@@ -60,8 +59,7 @@ function escapeHtml(str) {
 }
 
 function renderSimpleMarkdown(text) {
-  const escaped = escapeHtml(text);
-  return escaped
+  return escapeHtml(text)
     .replace(/```[a-z]*\n([\s\S]*?)```/g, '<pre><code>$1</code></pre>')
     .replace(/`([^`]+)`/g, '<code>$1</code>')
     .replace(/\*\*([^*]+)\*\*/g, '<strong>$1</strong>');
@@ -96,9 +94,22 @@ function updateCursorPos() {
   const editor = el('codeEditor');
   const before = editor.value.slice(0, editor.selectionStart);
   const lines = before.split('\n');
-  const ln = lines.length;
-  const col = lines[lines.length - 1].length + 1;
-  el('cursorPos').textContent = `Ln ${ln}, Col ${col}`;
+  el('cursorPos').textContent = `Ln ${lines.length}, Col ${lines[lines.length - 1].length + 1}`;
+}
+
+function setConsoleExpanded(expanded) {
+  el('consolePane').classList.toggle('is-collapsed', !expanded);
+  el('toggleConsoleBtn').setAttribute('aria-expanded', String(expanded));
+}
+
+function setMentorOpen(open) {
+  el('mentorDrawer').hidden = !open;
+  el('drawerBackdrop').hidden = !open;
+  el('toggleMentorBtn').classList.toggle('is-active', open);
+  el('toggleMentorBtn').setAttribute('aria-expanded', String(open));
+  if (open && !state.gemini.hasKey) {
+    el('geminiSetupPanel').hidden = false;
+  }
 }
 
 function initTheme() {
@@ -162,8 +173,6 @@ function renderTopbar() {
     opt.selected = m === state.member;
     select.appendChild(opt);
   }
-  const label = MEMBER_LABELS[state.member] || state.member;
-  el('memberAvatar').textContent = label.trim().charAt(0);
 
   el('branchBadge').textContent = `branch: ${state.git?.branch || 'local'}`;
   el('syncScopePath').textContent = `squad/${state.member}/`;
@@ -208,13 +217,12 @@ function renderChallengeList() {
       const isSelected = state.tab === 'arena' && state.activeChallengeId === ch.id;
       const isPassed = state.passedIds.has(`${state.member}:${ch.id}`);
       btn.className = `rail-item ${isSelected ? 'is-selected' : ''}`;
-      const num = ch.id.slice(0, 2);
       btn.innerHTML = `
         <span class="rail-item-main">
-          <span class="rail-num">${num}</span>
+          <span class="rail-num">${ch.id.slice(0, 2)}</span>
           <span class="rail-label">${escapeHtml(ch.titleAr || ch.title)}</span>
         </span>
-        <span class="rail-dot ${isPassed ? 'is-passed' : ch.grabbed ? 'is-grabbed' : ''}" title="${isPassed ? 'نجح' : ch.grabbed ? 'قيد الحل' : 'لم يبدأ'}"></span>
+        <span class="rail-dot ${isPassed ? 'is-passed' : ch.grabbed ? 'is-grabbed' : ''}"></span>
       `;
       btn.addEventListener('click', () => selectChallenge(ch.id));
       groupEl.appendChild(btn);
@@ -255,17 +263,35 @@ async function selectChallenge(challengeId) {
   const ch = state.challenges.find((c) => c.id === challengeId);
   if (!ch) return;
 
+  const { bullets, diagram } = parseChallengeReadme(ch.readme);
+  const bulletsHtml = bullets.length ? `<ul>${bullets.map((b) => `<li>${renderSimpleMarkdown(b)}</li>`).join('')}</ul>` : '';
+
+  if (!ch.grabbed) {
+    // Calm Editorial Reading Mode (Zero clutter!)
+    el('challengeIntroView').hidden = false;
+    el('codingView').hidden = true;
+    el('introLevel').textContent = LEVEL_LABELS[ch.level] || ch.level;
+    el('introTitle').textContent = ch.titleAr || ch.title;
+    el('introSummary').textContent = ch.summaryAr || '';
+    el('introBullets').innerHTML = bulletsHtml;
+    el('introDiagramWrap').hidden = !diagram;
+    el('introDiagram').textContent = diagram;
+    el('introPathHint').textContent = `squad/${state.member}/challenges/${ch.id}.js`;
+    state.activeFile = null;
+    renderChallengeList();
+    return;
+  }
+
+  // Distraction-Free Coding Mode
+  el('challengeIntroView').hidden = true;
+  el('codingView').hidden = false;
   el('activeTitle').textContent = ch.titleAr || ch.title;
   el('activeFilePath').textContent = `squad/${state.member}/challenges/${ch.id}.js`;
   el('toggleBriefBtn').hidden = false;
-  el('toggleBriefLabel').textContent = state.briefOpen ? 'إخفاء الشرح' : 'عرض الشرح';
-  el('challengeBrief').hidden = !state.briefOpen;
+  el('challengeBrief').hidden = true; // Collapsed by default so editor gets full focus!
 
   el('challengeSummary').textContent = ch.summaryAr || '';
-  const { bullets, diagram } = parseChallengeReadme(ch.readme);
-  el('challengeDetails').innerHTML = bullets.length
-    ? `<ul>${bullets.map((b) => `<li>${renderSimpleMarkdown(b)}</li>`).join('')}</ul>`
-    : '';
+  el('challengeDetails').innerHTML = bulletsHtml;
   el('challengeDiagramWrap').hidden = !diagram;
   el('challengeDiagram').textContent = diagram;
   el('exportsMeta').textContent = `export: ${(ch.exports || []).join(', ')}`;
@@ -273,53 +299,32 @@ async function selectChallenge(challengeId) {
   el('hintsBox').hidden = true;
   el('hintsBox').innerHTML = '';
   el('hintCounter').textContent = `0/${(ch.hints || []).length}`;
-  el('askErrorBtn').hidden = true;
-
-  state.activeFile = { category: 'challenges', name: `${ch.id}.js` };
+  el('primaryRunBtn').disabled = false;
   el('primaryRunLabel').textContent = 'فحص الحل';
 
-  if (ch.grabbed) {
-    el('ungrabbedState').hidden = true;
-    el('editorContainer').hidden = false;
-    el('primaryRunBtn').disabled = false;
-    el('saveFileBtn').disabled = false;
-    el('reloadDiskBtn').disabled = false;
-
-    const fileRes = await api(
-      `/api/file?member=${encodeURIComponent(state.member)}&category=challenges&name=${encodeURIComponent(`${ch.id}.js`)}`
-    );
-    el('codeEditor').value = fileRes.content || '';
-    updateLineNumbers();
-    setDirty(false);
-    setOutput('جاهز للفحص', 'اضغط Ctrl+Enter أو زرار "فحص الحل" لتشغيل اختبارات التحدي.', 'neutral', 'rtl');
-  } else {
-    el('ungrabbedState').hidden = false;
-    el('ungrabbedTitle').textContent = `جاهز تبدأ "${ch.titleAr || ch.title}"؟`;
-    el('ungrabbedMember').textContent = state.member;
-    el('editorContainer').hidden = true;
-    el('primaryRunBtn').disabled = true;
-    el('saveFileBtn').disabled = true;
-    el('reloadDiskBtn').disabled = true;
-    setOutput('لم يبدأ بعد', 'اضغط "ابدأ التحدي في فولدري" لنسخ ملف البداية في فولدرك الشخصي.', 'neutral', 'rtl');
-  }
-
+  state.activeFile = { category: 'challenges', name: `${ch.id}.js` };
+  const fileRes = await api(
+    `/api/file?member=${encodeURIComponent(state.member)}&category=challenges&name=${encodeURIComponent(`${ch.id}.js`)}`
+  );
+  el('codeEditor').value = fileRes.content || '';
+  updateLineNumbers();
+  setDirty(false);
+  setOutput('جاهز', 'اضغط Ctrl+Enter أو "فحص الحل" لتشغيل الاختبارات.', 'neutral', 'rtl');
+  setConsoleExpanded(false);
   renderChallengeList();
 }
 
 async function openPersonalFile(category, name) {
   state.activeFile = { category, name };
+  el('challengeIntroView').hidden = true;
+  el('codingView').hidden = false;
   el('toggleBriefBtn').hidden = true;
   el('challengeBrief').hidden = true;
-  el('ungrabbedState').hidden = true;
-  el('editorContainer').hidden = false;
-  el('askErrorBtn').hidden = true;
 
   el('activeTitle').textContent = name;
   el('activeFilePath').textContent = `squad/${state.member}/${category}/${name}`;
-  el('saveFileBtn').disabled = false;
-  el('reloadDiskBtn').disabled = false;
   el('primaryRunBtn').disabled = category !== 'playground';
-  el('primaryRunLabel').textContent = category === 'playground' ? 'تشغيل الكود' : 'ملف ملخصات';
+  el('primaryRunLabel').textContent = category === 'playground' ? 'تشغيل' : 'ملخص';
 
   const fileRes = await api(
     `/api/file?member=${encodeURIComponent(state.member)}&category=${encodeURIComponent(category)}&name=${encodeURIComponent(name)}`
@@ -330,17 +335,18 @@ async function openPersonalFile(category, name) {
   setOutput(
     'جاهز',
     category === 'playground'
-      ? 'اضغط Ctrl+Enter لتشغيل الملف في Node.js ورؤية مخرجات console.log هنا.'
-      : 'ملف ملخصات Markdown — عدّل براحتك واضغط Ctrl+S للحفظ.',
+      ? 'اضغط Ctrl+Enter لتشغيل الملف في Node.js.'
+      : 'ملف ملخصات Markdown — اضغط Ctrl+S للحفظ.',
     'neutral',
     'rtl'
   );
+  setConsoleExpanded(false);
   renderPersonalLists();
 }
 
 function setDirty(isDirty) {
   state.dirty = isDirty;
-  el('saveStateLabel').textContent = isDirty ? 'تعديلات غير محفوظة' : 'محفوظ على الهارد';
+  el('saveStateLabel').textContent = isDirty ? 'غير محفوظ' : 'محفوظ';
 }
 
 function setOutput(badgeText, text, variant = 'neutral', dir = 'ltr') {
@@ -355,7 +361,7 @@ function setOutput(badgeText, text, variant = 'neutral', dir = 'ltr') {
 }
 
 async function saveCurrentFile({ silent = false } = {}) {
-  if (!state.activeFile || el('editorContainer').hidden) return false;
+  if (!state.activeFile) return false;
   const res = await api('/api/file/save', {
     method: 'POST',
     body: JSON.stringify({
@@ -367,7 +373,7 @@ async function saveCurrentFile({ silent = false } = {}) {
   });
   if (res.ok) {
     setDirty(false);
-    if (!silent) showToast('تم الحفظ على الهارد');
+    if (!silent) showToast('تم الحفظ');
     refreshGitBadge();
     return true;
   }
@@ -379,7 +385,8 @@ async function runPrimaryAction() {
   if (state.tab === 'arena') {
     const ch = state.challenges.find((c) => c.id === state.activeChallengeId);
     if (!ch || !ch.grabbed) return;
-    setOutput('جاري الفحص...', 'Running tests...', 'neutral');
+    setConsoleExpanded(true);
+    setOutput('جاري الفحص...', 'Running tests...', 'neutral', 'ltr');
     const report = await api('/api/arena/check', {
       method: 'POST',
       body: JSON.stringify({
@@ -392,7 +399,7 @@ async function runPrimaryAction() {
     refreshGitBadge();
 
     if (report.error) {
-      setOutput('خطأ في الكود', report.error, 'fail');
+      setOutput('خطأ في الكود', report.error, 'fail', 'ltr');
       return;
     }
 
@@ -402,11 +409,12 @@ async function runPrimaryAction() {
     }
 
     const badge = el('outputStatusBadge');
-    badge.textContent = report.ok ? `عاش! ${report.passed}/${report.total} نجحوا` : `نجح ${report.passed} من ${report.total}`;
+    badge.textContent = report.ok ? `عاش! ${report.passed}/${report.total}` : `${report.passed}/${report.total}`;
     badge.className = `result-badge ${report.ok ? 'is-pass' : 'is-fail'}`;
     el('askErrorBtn').hidden = report.ok;
 
     const body = el('outputBody');
+    body.dir = 'ltr';
     body.innerHTML = '';
     const summaryLines = [];
     for (const item of report.results) {
@@ -427,7 +435,8 @@ async function runPrimaryAction() {
   }
 
   if (state.activeFile?.category === 'playground') {
-    setOutput('جاري التشغيل...', 'Executing in Node.js...', 'neutral');
+    setConsoleExpanded(true);
+    setOutput('جاري التشغيل...', 'Executing in Node.js...', 'neutral', 'ltr');
     const res = await api('/api/playground/run', {
       method: 'POST',
       body: JSON.stringify({
@@ -440,9 +449,10 @@ async function runPrimaryAction() {
     refreshGitBadge();
     const combined = [res.stdout, res.stderr].filter(Boolean).join('\n') || '(No console.log output)';
     setOutput(
-      res.ok ? `تم التشغيل (${res.durationMs}ms)` : res.timedOut ? 'توقف (Timeout 3s)' : 'طلع Error',
+      res.ok ? `تم (${res.durationMs}ms)` : res.timedOut ? 'Timeout 3s' : 'خطأ',
       combined,
-      res.ok ? 'pass' : 'fail'
+      res.ok ? 'pass' : 'fail',
+      'ltr'
     );
   }
 }
@@ -464,18 +474,11 @@ function appendChatMessage(role, text) {
   box.scrollTop = box.scrollHeight;
 }
 
-function openMentorPane() {
-  el('appShell').classList.remove('is-mentor-closed');
-  el('toggleMentorBtn').classList.add('is-pressed');
-  el('toggleMentorBtn').setAttribute('aria-expanded', 'true');
-}
-
 async function sendMentorPrompt(message, mode = 'chat') {
-  openMentorPane();
+  setMentorOpen(true);
   if (!state.gemini.hasKey) {
     el('geminiSetupPanel').hidden = false;
     el('geminiKeyInput').focus();
-    showToast('اربط مفتاح Google Gemini المجاني الأول من هنا');
     return;
   }
 
@@ -518,13 +521,13 @@ async function sendMentorPrompt(message, mode = 'chat') {
 }
 
 function wireEvents() {
-  // Segmented Tabs
-  document.querySelectorAll('.seg-btn').forEach((btn) => {
+  // Tabs
+  document.querySelectorAll('.nav-tab').forEach((btn) => {
     btn.addEventListener('click', async () => {
       const nextTab = btn.dataset.tab;
       if (nextTab === state.tab) return;
       state.tab = nextTab;
-      document.querySelectorAll('.seg-btn').forEach((b) => {
+      document.querySelectorAll('.nav-tab').forEach((b) => {
         const active = b.dataset.tab === nextTab;
         b.classList.toggle('is-active', active);
         b.setAttribute('aria-selected', String(active));
@@ -543,21 +546,43 @@ function wireEvents() {
     showToast(`مساحة ${MEMBER_LABELS[state.member] || state.member}`);
   });
 
-  // Mentor pane toggle
+  // Auto-sync from VS Code when returning to tab (if no unsaved browser edits!)
+  window.addEventListener('focus', async () => {
+    if (!state.activeFile || state.dirty) return;
+    const res = await api(
+      `/api/file?member=${encodeURIComponent(state.member)}&category=${encodeURIComponent(state.activeFile.category)}&name=${encodeURIComponent(state.activeFile.name)}`
+    ).catch(() => null);
+    if (res?.ok && res.content !== el('codeEditor').value) {
+      el('codeEditor').value = res.content;
+      updateLineNumbers();
+      showToast('تم تحديث الملف تلقائيًا من الهارد');
+    }
+  });
+
+  // Mentor Drawer open/close + Escape key
   el('toggleMentorBtn').addEventListener('click', () => {
-    const closed = el('appShell').classList.toggle('is-mentor-closed');
-    el('toggleMentorBtn').classList.toggle('is-pressed', !closed);
-    el('toggleMentorBtn').setAttribute('aria-expanded', String(!closed));
+    setMentorOpen(el('mentorDrawer').hidden);
+  });
+  el('closeMentorBtn').addEventListener('click', () => setMentorOpen(false));
+  el('drawerBackdrop').addEventListener('click', () => setMentorOpen(false));
+  document.addEventListener('keydown', (e) => {
+    if (e.key === 'Escape' && !el('mentorDrawer').hidden) {
+      setMentorOpen(false);
+    }
   });
 
-  // Brief drawer toggle
+  // On-demand Brief toggle
   el('toggleBriefBtn').addEventListener('click', () => {
-    state.briefOpen = !state.briefOpen;
-    el('challengeBrief').hidden = !state.briefOpen;
-    el('toggleBriefLabel').textContent = state.briefOpen ? 'إخفاء الشرح' : 'عرض الشرح';
+    el('challengeBrief').hidden = !el('challengeBrief').hidden;
   });
 
-  // Editor ergonomics (line numbers sync, Tab, Ctrl+S, Ctrl+Enter)
+  // Console collapse toggle
+  el('toggleConsoleBtn').addEventListener('click', () => {
+    const collapsed = el('consolePane').classList.contains('is-collapsed');
+    setConsoleExpanded(collapsed);
+  });
+
+  // Editor ergonomics
   const editor = el('codeEditor');
   const gutter = el('lineNumbers');
   editor.addEventListener('input', () => {
@@ -589,19 +614,6 @@ function wireEvents() {
 
   el('saveFileBtn').addEventListener('click', () => saveCurrentFile());
   el('primaryRunBtn').addEventListener('click', () => runPrimaryAction());
-  el('reloadDiskBtn').addEventListener('click', async () => {
-    if (!state.activeFile) return;
-    const res = await api(
-      `/api/file?member=${encodeURIComponent(state.member)}&category=${encodeURIComponent(state.activeFile.category)}&name=${encodeURIComponent(state.activeFile.name)}`
-    );
-    if (res.ok) {
-      el('codeEditor').value = res.content;
-      updateLineNumbers();
-      setDirty(false);
-      showToast('تم تحميل أحدث تعديل من الهارد');
-    }
-  });
-
   el('askErrorBtn').addEventListener('click', () => {
     sendMentorPrompt('فهمني الخطأ اللي طلع في النتيجة دي سببه إيه من غير ما تحرقلي الحل.', 'error');
   });
@@ -614,7 +626,7 @@ function wireEvents() {
       body: JSON.stringify({ member: state.member, challengeId: state.activeChallengeId }),
     });
     if (res.ok) {
-      showToast('تم نسخ التحدي في فولدرك — ابدأ حل!');
+      showToast('تم نسخ التحدي — ابدأ حل!');
       await loadState({ keepSelection: true });
     }
   });
@@ -634,7 +646,7 @@ function wireEvents() {
       .join('');
   });
 
-  // Inline File Creation (No ugly window.prompt!)
+  // Inline file creation
   const bindInlineCreate = (btnId, formId, inputId, category, starter) => {
     el(btnId).addEventListener('click', () => {
       const form = el(formId);
@@ -670,7 +682,7 @@ function wireEvents() {
   );
   bindInlineCreate('showNewNoteBtn', 'newNoteForm', 'newNoteInput', 'notes', '# ملخص جديد\n\n- ');
 
-  // Inline Gemini Setup toggle & submit
+  // Gemini Setup
   el('toggleKeySetupBtn').addEventListener('click', () => {
     const panel = el('geminiSetupPanel');
     panel.hidden = !panel.hidden;
@@ -727,7 +739,7 @@ function wireEvents() {
     }
   });
 
-  // Mentor chat & quick pills
+  // Mentor chat
   el('mentorForm').addEventListener('submit', async (e) => {
     e.preventDefault();
     const input = el('mentorInput');
@@ -754,12 +766,11 @@ function wireEvents() {
     el('mentorMessages').innerHTML = '<div class="chat-msg is-mentor">صفحة جديدة! اسألني في أي وقت.</div>';
   });
 
-  // Dialog close
   document.querySelectorAll('[data-close-dialog]').forEach((btn) => {
     btn.addEventListener('click', () => el(btn.dataset.closeDialog).close());
   });
 
-  // Pull & Smart Scoped Git Sync
+  // Pull & Git Sync
   el('pullBtn').addEventListener('click', async () => {
     const btn = el('pullBtn');
     btn.disabled = true;

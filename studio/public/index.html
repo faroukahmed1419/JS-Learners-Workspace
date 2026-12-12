@@ -20,23 +20,14 @@
         <span class="brand-name">Squad Studio</span>
       </div>
 
-      <span class="topbar-divider" aria-hidden="true"></span>
-
-      <nav class="segmented" role="tablist" aria-label="أقسام الاستوديو">
-        <button class="seg-btn is-active" role="tab" aria-selected="true" data-tab="arena">
-          <svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 9H4.5a2.5 2.5 0 0 1 0-5H6"/><path d="M18 9h1.5a2.5 2.5 0 0 0 0-5H18"/><path d="M4 22h16"/><path d="M10 14.66V17c0 .55-.47.98-.97 1.21C7.85 18.75 7 20.24 7 22"/><path d="M14 14.66V17c0 .55.47.98.97 1.21C16.15 18.75 17 20.24 17 22"/><path d="M18 2H6v7a6 6 0 0 0 12 0V2Z"/></svg>
-          <span>التحديات</span>
-        </button>
-        <button class="seg-btn" role="tab" aria-selected="false" data-tab="myspace">
-          <svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="16 18 22 12 16 6"/><polyline points="8 6 2 12 8 18"/></svg>
-          <span>مساحتي</span>
-        </button>
+      <nav class="nav-tabs" role="tablist" aria-label="أقسام الاستوديو">
+        <button class="nav-tab is-active" role="tab" aria-selected="true" data-tab="arena">التحديات</button>
+        <button class="nav-tab" role="tab" aria-selected="false" data-tab="myspace">مساحتي</button>
       </nav>
     </div>
 
     <div class="topbar-end">
       <label class="member-select-wrap" for="memberSelect">
-        <span class="member-avatar" id="memberAvatar" aria-hidden="true">أ</span>
         <span class="sr-only">اختيار العضو</span>
         <select id="memberSelect" aria-label="اختيار العضو"></select>
       </label>
@@ -44,27 +35,27 @@
       <button id="openSyncBtn" class="tb-btn" type="button" title="رفع شغلك أو سحب تحديثات صحابك">
         <svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="18" cy="18" r="3"/><circle cx="6" cy="6" r="3"/><path d="M13 6h3a2 2 0 0 1 2 2v7"/><path d="M6 9v12"/></svg>
         <span>Git Sync</span>
-        <span id="changesBadge" class="badge-count" hidden>0</span>
+        <span id="changesBadge" class="badge-dot" hidden>0</span>
       </button>
 
-      <button id="toggleMentorBtn" class="tb-btn is-pressed" type="button" aria-expanded="true" aria-controls="mentorPane">
+      <button id="toggleMentorBtn" class="tb-btn" type="button" aria-expanded="false" aria-controls="mentorDrawer">
         <span id="mentorStatusDot" class="status-dot" aria-hidden="true"></span>
         <span>الـ Mentor</span>
       </button>
 
-      <button id="themeToggleBtn" class="tb-icon-btn" type="button" aria-label="تبديل المظهر الداكن والفاتح" title="تبديل المظهر">
+      <button id="themeToggleBtn" class="tb-icon-btn" type="button" aria-label="تبديل المظهر" title="تبديل المظهر">
         <svg id="themeIconDark" class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="4"/><path d="M12 2v2"/><path d="M12 20v2"/><path d="m4.93 4.93 1.41 1.41"/><path d="m17.66 17.66 1.41 1.41"/><path d="M2 12h2"/><path d="M20 12h2"/><path d="m6.34 17.66-1.41 1.41"/><path d="m19.07 4.93-1.41 1.41"/></svg>
         <svg id="themeIconLight" class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" hidden><path d="M12 3a6 6 0 0 0 9 9 9 9 0 1 1-9-9Z"/></svg>
       </button>
     </div>
   </header>
 
-  <main class="shell" id="appShell">
-    <!-- Left Navigation Rail -->
+  <main class="shell">
+    <!-- Calm Navigation Rail -->
     <aside class="rail" aria-label="قائمة التحديات والملفات">
       <div id="arenaSidebar" class="rail-content">
         <div class="rail-header">
-          <h2>حلبة التحديات</h2>
+          <span class="rail-heading">التحديات</span>
           <span id="arenaProgressText" class="mono-meta">0/7</span>
         </div>
         <div id="challengeList" class="rail-groups" role="list"></div>
@@ -73,7 +64,7 @@
       <div id="myspaceSidebar" class="rail-content" hidden>
         <div class="rail-section">
           <div class="rail-header">
-            <h2>Playground</h2>
+            <span class="rail-heading">Playground</span>
             <button id="showNewPlaygroundBtn" class="inline-action" type="button">+ جديد</button>
           </div>
           <form id="newPlaygroundForm" class="inline-create" hidden>
@@ -85,7 +76,7 @@
 
         <div class="rail-section">
           <div class="rail-header">
-            <h2>ملخصاتي</h2>
+            <span class="rail-heading">ملخصاتي</span>
             <button id="showNewNoteBtn" class="inline-action" type="button">+ جديد</button>
           </div>
           <form id="newNoteForm" class="inline-create" hidden>
@@ -97,157 +88,163 @@
       </div>
     </aside>
 
-    <!-- Primary Editor & Execution Canvas -->
-    <section class="workspace" aria-label="مساحة الكتابة والتنفيذ">
-      <div class="ws-toolbar">
-        <div class="ws-title-group">
-          <h1 id="activeTitle">اختر تحدي لتبدأ</h1>
-          <span id="activeFilePath" class="mono-path" dir="ltr">squad/abokamal/...</span>
-        </div>
-        <div class="ws-actions">
-          <button id="toggleBriefBtn" class="btn-quiet" type="button" hidden>
-            <svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2 3h6a4 4 0 0 1 4 4v14a3 3 0 0 0-3-3H2z"/><path d="M22 3h-6a4 4 0 0 0-4 4v14a3 3 0 0 1 3-3h7z"/></svg>
-            <span id="toggleBriefLabel">إخفاء الشرح</span>
-          </button>
-          <button id="reloadDiskBtn" class="btn-quiet" type="button" title="قراءة آخر تعديل من VS Code / الهارد">
-            <svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 12a9 9 0 1 1-2.64-6.36"/><path d="M21 3v6h-6"/></svg>
-            <span>من الهارد</span>
-          </button>
-          <button id="saveFileBtn" class="btn-quiet" type="button">حفظ</button>
-          <button id="primaryRunBtn" class="btn-run" type="button">
-            <svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polygon points="6 3 20 12 6 21 6 3"/></svg>
-            <span id="primaryRunLabel">فحص الحل</span>
-            <kbd class="kbd" dir="ltr">Ctrl+↵</kbd>
-          </button>
-        </div>
-      </div>
+    <!-- Single Focused Main Stage -->
+    <section class="stage" aria-label="مساحة المذاكرة">
+      <!-- MODE 1: Calm Editorial Reading View (when challenge is not grabbed yet) -->
+      <article id="challengeIntroView" class="intro-view" hidden>
+        <div class="intro-inner">
+          <span id="introLevel" class="intro-level">المستوى 0 · الأساسيات</span>
+          <h1 id="introTitle">فاتورة الشاورما</h1>
+          <p id="introSummary" class="intro-summary"></p>
 
-      <!-- Collapsible Challenge Brief + Under the Hood ASCII -->
-      <section id="challengeBrief" class="brief-drawer" hidden aria-label="شرح التحدي">
-        <div class="brief-grid">
-          <div class="brief-prose">
-            <p id="challengeSummary" class="brief-lead"></p>
-            <div id="challengeDetails" class="brief-details"></div>
+          <div id="introBullets" class="intro-bullets"></div>
+
+          <div id="introDiagramWrap" class="diagram-block" hidden>
+            <div class="diagram-caption">تحت الكبوت</div>
+            <pre id="introDiagram" dir="ltr"></pre>
           </div>
-          <div id="challengeDiagramWrap" class="brief-diagram" hidden>
-            <div class="diagram-label">تحت الكبوت</div>
+
+          <div class="intro-cta-row">
+            <button id="grabBtn" class="btn-primary" type="button">ابدأ التحدي الآن</button>
+            <span id="introPathHint" class="mono-meta" dir="ltr">squad/abokamal/challenges/...</span>
+          </div>
+        </div>
+      </article>
+
+      <!-- MODE 2: Distraction-Free Coding Workspace (when grabbed or in My Space) -->
+      <div id="codingView" class="coding-view" hidden>
+        <div class="ws-bar">
+          <div class="ws-title-group">
+            <h1 id="activeTitle">hello.js</h1>
+            <span id="activeFilePath" class="mono-meta" dir="ltr">squad/abokamal/playground/hello.js</span>
+          </div>
+
+          <div class="ws-actions">
+            <button id="toggleBriefBtn" class="btn-quiet" type="button" hidden>الشرح والتلميحات</button>
+            <button id="saveFileBtn" class="btn-quiet" type="button">حفظ</button>
+            <button id="primaryRunBtn" class="btn-primary" type="button">
+              <svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polygon points="6 3 20 12 6 21 6 3"/></svg>
+              <span id="primaryRunLabel">فحص الحل</span>
+              <kbd class="kbd" dir="ltr">Ctrl+↵</kbd>
+            </button>
+          </div>
+        </div>
+
+        <!-- On-Demand Collapsible Challenge Reference (Closed by default while coding!) -->
+        <section id="challengeBrief" class="brief-sheet" hidden aria-label="شرح التحدي والتلميحات">
+          <p id="challengeSummary" class="brief-lead"></p>
+          <div id="challengeDetails" class="brief-details"></div>
+          <div id="challengeDiagramWrap" class="diagram-block" hidden>
+            <div class="diagram-caption">تحت الكبوت</div>
             <pre id="challengeDiagram" dir="ltr"></pre>
           </div>
-        </div>
-        <div class="brief-footer">
-          <button id="hintBtn" class="btn-quiet btn-xs" type="button">
-            <svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M15 14c.2-1 .7-1.7 1.5-2.5 1-.9 1.5-2.2 1.5-3.5A6 6 0 0 0 6 8c0 1 .2 2.2 1.5 3.5.7.7 1.3 1.5 1.5 2.5"/><path d="M9 18h6"/><path d="M10 22h4"/></svg>
-            <span>عرض تلميح (<span id="hintCounter">0/3</span>)</span>
-          </button>
-          <span id="exportsMeta" class="mono-meta" dir="ltr"></span>
-        </div>
-        <div id="hintsBox" class="hints-strip" hidden></div>
-      </section>
-
-      <!-- Empty State when Challenge is Not Grabbed Yet -->
-      <div id="ungrabbedState" class="empty-stage" hidden>
-        <div class="empty-inner">
-          <h2 id="ungrabbedTitle">جاهز تبدأ التحدي ده؟</h2>
-          <p>هننسخلك قالب البداية في فولدرك الشخصي (<code>squad/<span id="ungrabbedMember">abokamal</span>/challenges/</code>) عشان تحل براحتك — سواء هنا أو في VS Code — من غير ما تلمس شغل صحابك.</p>
-          <button id="grabBtn" class="btn-run" type="button">ابدأ التحدي في فولدري</button>
-        </div>
-      </div>
-
-      <!-- Real Code Editor with Synchronized Line Numbers -->
-      <div id="editorContainer" class="editor-well">
-        <div class="editor-scroll-wrap" dir="ltr">
-          <pre id="lineNumbers" class="line-gutter" aria-hidden="true">1</pre>
-          <textarea
-            id="codeEditor"
-            class="code-input"
-            dir="ltr"
-            spellcheck="false"
-            wrap="off"
-            aria-label="محرر الكود والملخصات"
-            placeholder="// اكتب كود JavaScript هنا..."
-          ></textarea>
-        </div>
-        <div class="editor-statusbar" dir="ltr">
-          <span id="cursorPos">Ln 1, Col 1</span>
-          <span id="saveStateLabel" dir="rtl">محفوظ على الهارد</span>
-        </div>
-      </div>
-
-      <!-- Flush Output & Test Console -->
-      <section class="console-pane" aria-live="polite" aria-label="نتيجة التشغيل والاختبارات">
-        <div class="console-header">
-          <div class="console-title-row">
-            <span class="console-label">المخرجات</span>
-            <span id="outputStatusBadge" class="result-badge">جاهز</span>
+          <div class="brief-footer">
+            <button id="hintBtn" class="btn-quiet btn-xs" type="button">
+              عرض تلميح (<span id="hintCounter">0/3</span>)
+            </button>
+            <span id="exportsMeta" class="mono-meta" dir="ltr"></span>
           </div>
-          <button id="askErrorBtn" class="inline-action" type="button" hidden>اسأل الـ Mentor عن الخطأ ده</button>
+          <div id="hintsBox" class="hints-strip" hidden></div>
+        </section>
+
+        <!-- Clean Code Editor -->
+        <div class="editor-well">
+          <div class="editor-scroll-wrap" dir="ltr">
+            <pre id="lineNumbers" class="line-gutter" aria-hidden="true">1</pre>
+            <textarea
+              id="codeEditor"
+              class="code-input"
+              dir="ltr"
+              spellcheck="false"
+              wrap="off"
+              aria-label="محرر الكود والملخصات"
+              placeholder="// اكتب كود JavaScript هنا..."
+            ></textarea>
+          </div>
+          <div class="editor-statusbar" dir="ltr">
+            <span id="cursorPos">Ln 1, Col 1</span>
+            <span id="saveStateLabel" dir="rtl">محفوظ</span>
+          </div>
         </div>
-        <div id="outputBody" class="console-body" dir="ltr">Press Ctrl+Enter to run or check your code.</div>
-      </section>
+
+        <!-- Collapsible Output Strip (Starts quiet/collapsed, expands automatically on Run/Check) -->
+        <section id="consolePane" class="console-pane is-collapsed" aria-live="polite" aria-label="المخرجات">
+          <div class="console-bar">
+            <button id="toggleConsoleBtn" class="console-toggle" type="button" aria-expanded="false">
+              <span>المخرجات</span>
+              <span id="outputStatusBadge" class="result-badge">جاهز</span>
+            </button>
+            <button id="askErrorBtn" class="inline-action" type="button" hidden>اسأل الـ Mentor عن الخطأ</button>
+          </div>
+          <div id="outputBody" class="console-body" dir="rtl">اضغط Ctrl+Enter لتشغيل أو فحص كودك.</div>
+        </section>
+      </div>
     </section>
-
-    <!-- Right AI Mentor Pane (Inline Onboarding + Socratic Chat) -->
-    <aside id="mentorPane" class="mentor-pane" aria-label="الـ AI Mentor السقراطي">
-      <div class="mentor-header">
-        <div class="mentor-id">
-          <h2>JS Mentor</h2>
-          <span id="mentorModelTag" class="mono-meta">غير متصل</span>
-        </div>
-        <div class="mentor-head-actions">
-          <button id="toggleKeySetupBtn" class="inline-action" type="button">مفتاح جوجل</button>
-          <button id="clearChatBtn" class="inline-action" type="button">مسح</button>
-        </div>
-      </div>
-
-      <!-- Inline Free Google AI Studio Key Setup (No Forced Modal!) -->
-      <div id="geminiSetupPanel" class="setup-inline" hidden>
-        <div class="setup-head">
-          <h3>تفعيل مفتاح Google Gemini المجاني</h3>
-          <button id="closeKeySetupBtn" class="inline-action" type="button" hidden>إغلاق</button>
-        </div>
-        <ol class="setup-steps">
-          <li>افتح <a href="https://aistudio.google.com/apikey" target="_blank" rel="noreferrer">Google AI Studio</a> بحساب Gmail (مجاني بدون فيزا).</li>
-          <li>دوس <strong>Create API key</strong> وانسخ المفتاح (<code>AIza...</code>).</li>
-          <li>الصقه هنا — هيتحفظ في <code>.env</code> محلي فقط (محظور من Git).</li>
-        </ol>
-        <form id="geminiForm" class="setup-form">
-          <label class="sr-only" for="geminiKeyInput">مفتاح Google AI Studio</label>
-          <input id="geminiKeyInput" type="password" dir="ltr" placeholder="AIzaSy..." autocomplete="off" />
-          <label class="sr-only" for="geminiModelSelect">اختيار الموديل</label>
-          <select id="geminiModelSelect" dir="ltr">
-            <option value="auto">auto (أسرع Flash مجاني تلقائيًا)</option>
-          </select>
-          <p id="geminiFormFeedback" class="form-note" aria-live="polite"></p>
-          <button id="saveGeminiBtn" type="submit" class="btn-run btn-full">اختبار وتفعيل الـ Mentor</button>
-        </form>
-      </div>
-
-      <!-- Socratic Quick Actions -->
-      <div id="mentorQuickBar" class="quick-bar" role="group" aria-label="أوامر سريعة للـ Mentor">
-        <button class="pill-action" type="button" data-mode="hint">تلميح ذكي</button>
-        <button class="pill-action" type="button" data-mode="error">فهمني الـ Error</button>
-        <button class="pill-action" type="button" data-mode="under_hood">تحت الكبوت</button>
-        <button class="pill-action" type="button" data-mode="roast">Roast My Code</button>
-      </div>
-
-      <!-- Chat Stream -->
-      <div id="mentorMessages" class="chat-stream" role="log" aria-live="polite">
-        <div class="chat-msg is-mentor">
-          أهلاً يا بطل! أنا الـ <strong>JS Mentor</strong> — شايف الكود اللي إنت فاتحه والنتيجة اللي بتطلعلك. هساعدك تفهم بروح <strong>Bits &amp; Pixels</strong>، ومش هحرقلك الحل إلا لو كتبتلي صراحةً <code>اديني الحل</code>.
-        </div>
-      </div>
-
-      <form id="mentorForm" class="chat-composer">
-        <label class="sr-only" for="mentorInput">اكتب سؤالك للـ Mentor</label>
-        <input id="mentorInput" type="text" autocomplete="off" placeholder="اسألني عن كودك أو أي مفهوم JS..." />
-        <button id="mentorSendBtn" class="composer-send" type="submit" aria-label="إرسال">
-          <svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m22 2-7 20-4-9-9-4Z"/><path d="M22 2 11 13"/></svg>
-        </button>
-      </form>
-    </aside>
   </main>
 
-  <!-- Dialog: Smart Scoped Git Sync (Protected Focus Task) -->
+  <!-- Slide-Over AI Mentor Drawer (Hidden by default so screen stays calm!) -->
+  <div id="drawerBackdrop" class="drawer-backdrop" hidden></div>
+  <aside id="mentorDrawer" class="mentor-drawer" aria-label="الـ AI Mentor" hidden>
+    <div class="drawer-head">
+      <div class="mentor-id">
+        <h2>JS Mentor</h2>
+        <span id="mentorModelTag" class="mono-meta">غير متصل</span>
+      </div>
+      <div class="drawer-actions">
+        <button id="toggleKeySetupBtn" class="inline-action" type="button">مفتاح جوجل</button>
+        <button id="clearChatBtn" class="inline-action" type="button">مسح</button>
+        <button id="closeMentorBtn" class="tb-icon-btn" type="button" aria-label="إغلاق الـ Mentor">
+          <svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M18 6 6 18"/><path d="m6 6 12 12"/></svg>
+        </button>
+      </div>
+    </div>
+
+    <!-- Inline Free Google AI Studio Key Setup -->
+    <div id="geminiSetupPanel" class="setup-inline" hidden>
+      <div class="setup-head">
+        <h3>ربط مفتاح Google Gemini المجاني</h3>
+        <button id="closeKeySetupBtn" class="inline-action" type="button" hidden>إغلاق</button>
+      </div>
+      <ol class="setup-steps">
+        <li>افتح <a href="https://aistudio.google.com/apikey" target="_blank" rel="noreferrer">Google AI Studio</a> بحساب Gmail (بدون فيزا).</li>
+        <li>دوس <strong>Create API key</strong> وانسخ المفتاح (<code>AIza...</code>).</li>
+        <li>الصقه هنا — يتحفظ في <code>.env</code> محلي فقط (محظور من Git).</li>
+      </ol>
+      <form id="geminiForm" class="setup-form">
+        <label class="sr-only" for="geminiKeyInput">مفتاح Google AI Studio</label>
+        <input id="geminiKeyInput" type="password" dir="ltr" placeholder="AIzaSy..." autocomplete="off" />
+        <label class="sr-only" for="geminiModelSelect">الموديل</label>
+        <select id="geminiModelSelect" dir="ltr">
+          <option value="auto">auto (أسرع Flash مجاني تلقائيًا)</option>
+        </select>
+        <p id="geminiFormFeedback" class="form-note" aria-live="polite"></p>
+        <button id="saveGeminiBtn" type="submit" class="btn-primary btn-full">اختبار وتفعيل الـ Mentor</button>
+      </form>
+    </div>
+
+    <div class="quick-bar" role="group" aria-label="أوامر سريعة">
+      <button class="pill-action" type="button" data-mode="hint">تلميح</button>
+      <button class="pill-action" type="button" data-mode="error">فهمني الـ Error</button>
+      <button class="pill-action" type="button" data-mode="under_hood">تحت الكبوت</button>
+      <button class="pill-action" type="button" data-mode="roast">Roast My Code</button>
+    </div>
+
+    <div id="mentorMessages" class="chat-stream" role="log" aria-live="polite">
+      <div class="chat-msg is-mentor">
+        أهلاً بيك! أنا الـ <strong>JS Mentor</strong> — شايف الكود اللي إنت فاتحه والنتيجة اللي طلعتلك. اسألني في أي وقت ومش هحرقلك الحل إلا لو قلتلي <code>اديني الحل</code>.
+      </div>
+    </div>
+
+    <form id="mentorForm" class="chat-composer">
+      <label class="sr-only" for="mentorInput">اسأل الـ Mentor</label>
+      <input id="mentorInput" type="text" autocomplete="off" placeholder="اسألني عن كودك أو أي مفهوم JS..." />
+      <button id="mentorSendBtn" class="composer-send" type="submit" aria-label="إرسال">
+        <svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m22 2-7 20-4-9-9-4Z"/><path d="M22 2 11 13"/></svg>
+      </button>
+    </form>
+  </aside>
+
+  <!-- Dialog: Smart Scoped Git Sync -->
   <dialog id="syncDialog" class="sync-dialog" aria-labelledby="syncDialogTitle">
     <div class="dialog-head">
       <div>
@@ -261,12 +258,12 @@
 
     <div class="dialog-body">
       <div class="sync-pull-row">
-        <span class="dialog-note">عايز تنزّل أحدث كود كتبه فاروق أو باسل؟</span>
-        <button id="pullBtn" class="btn-quiet btn-xs" type="button">سحب تحديثات صحابي (Pull)</button>
+        <span class="dialog-note">نزّل أحدث تعديلات فاروق وباسل:</span>
+        <button id="pullBtn" class="btn-quiet btn-xs" type="button">سحب التحديثات (Pull)</button>
       </div>
 
       <div class="dialog-section">
-        <div class="dialog-label">الملفات المتعدلة في فولدرك فقط (<span id="syncScopePath" dir="ltr">squad/abokamal/</span>)</div>
+        <div class="dialog-label">الملفات المتعدلة في فولدرك (<span id="syncScopePath" dir="ltr">squad/abokamal/</span>)</div>
         <div id="syncFilesList" class="sync-list"></div>
       </div>
 
@@ -276,7 +273,7 @@
         <p id="syncFeedback" class="form-note" aria-live="polite"></p>
         <div class="dialog-actions">
           <button type="button" class="btn-quiet" data-close-dialog="syncDialog">إغلاق</button>
-          <button id="confirmSyncBtn" type="submit" class="btn-run">Commit + Pull + Push</button>
+          <button id="confirmSyncBtn" type="submit" class="btn-primary">Commit + Pull + Push</button>
         </div>
       </form>
     </div>
