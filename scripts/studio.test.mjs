@@ -158,6 +158,20 @@ test('Studio saves Gemini key to .env, masks it in GET, auto-picks Flash model, 
     const chatData = await chatRes.json();
     assert.strictEqual(chatData.ok, true);
     assert.match(chatData.reply, /toFixed/);
+
+    // Also verify /api/progress persistence
+    const p1 = await (await fetch(`${baseUrl}/api/progress?member=abokamal`)).json();
+    assert.deepStrictEqual(p1.completedTopics, []);
+
+    const pSave = await (
+      await fetch(`${baseUrl}/api/progress`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ member: 'abokamal', completedTopics: ['b1', 'b2'], passedQuizzes: { 'stage-1-basics': 3 } }),
+      })
+    ).json();
+    assert.deepStrictEqual(pSave.completedTopics, ['b1', 'b2']);
+    assert.strictEqual(pSave.passedQuizzes['stage-1-basics'], 3);
   } finally {
     server.close();
     await fs.rm(rootDir, { recursive: true, force: true });

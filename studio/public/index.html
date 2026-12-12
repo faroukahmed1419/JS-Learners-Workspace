@@ -22,6 +22,7 @@
 
       <nav class="nav-tabs" role="tablist" aria-label="أقسام الاستوديو">
         <button class="nav-tab is-active" role="tab" aria-selected="true" data-tab="arena">التحديات</button>
+        <button class="nav-tab" role="tab" aria-selected="false" data-tab="roadmap">خريطة JS</button>
         <button class="nav-tab" role="tab" aria-selected="false" data-tab="myspace">مساحتي</button>
       </nav>
     </div>
@@ -65,6 +66,14 @@
         <div id="challengeList" class="rail-groups" role="list"></div>
       </div>
 
+      <div id="roadmapSidebar" class="rail-content" hidden>
+        <div class="rail-header">
+          <span class="rail-heading">مراحل الخريطة</span>
+          <span id="roadmapProgressText" class="mono-meta">0 / 30</span>
+        </div>
+        <div id="roadmapStageList" class="rail-list" role="list"></div>
+      </div>
+
       <div id="myspaceSidebar" class="rail-content" hidden>
         <div class="rail-section">
           <div class="rail-header">
@@ -94,6 +103,57 @@
 
     <!-- Single Focused Main Stage -->
     <section class="stage" aria-label="مساحة المذاكرة">
+      <!-- MODE 3: Visual JavaScript Learning Roadmap -->
+      <article id="roadmapView" class="roadmap-view" hidden>
+        <div class="roadmap-inner">
+          <div class="roadmap-momentum">
+            <div class="momentum-copy">
+              <span id="momentumLine" class="momentum-line">كل خطوة صغيرة في JS بتفرق — اختار موضوع وعلم عليه لما تفهمه!</span>
+              <span id="momentumStats" class="mono-meta">0 / 30 موضوع · 0 / 6 امتحانات</span>
+            </div>
+            <div class="progress-track" aria-hidden="true">
+              <div id="roadmapBarFill" class="progress-fill" style="width: 0%"></div>
+            </div>
+          </div>
+
+          <header class="roadmap-stage-head">
+            <span id="rmStageSubtitle" class="intro-level">المرحلة 01</span>
+            <h1 id="rmStageTitle">أساسيات التفكير البرمجي</h1>
+            <p id="rmStageSummary" class="intro-summary"></p>
+          </header>
+
+          <div id="rmDiagramBox" class="diagram-block">
+            <div id="rmDiagramTitle" class="diagram-caption">تحت الكبوت</div>
+            <div id="rmDiagramSvg" class="svg-diagram-wrap"></div>
+          </div>
+
+          <section class="rm-section" aria-label="مواضيع المرحلة">
+            <h2 class="rm-section-title">المواضيع (علّم على اللي فهمته)</h2>
+            <div id="rmTopicsList" class="topic-checklist"></div>
+            <div id="rmArenaLinks" class="rm-arena-links" hidden></div>
+          </section>
+
+          <section class="rm-section" aria-label="مشروع تطبيقي">
+            <h2 class="rm-section-title">مشروع للتطبيق</h2>
+            <div class="rm-project-box">
+              <div class="rm-project-copy">
+                <h3 id="rmProjectTitle"></h3>
+                <p id="rmProjectDesc"></p>
+              </div>
+              <button id="rmStartProjectBtn" class="btn-primary" type="button">ابدأ في Playground</button>
+            </div>
+          </section>
+
+          <section class="rm-section" aria-label="اختبار سريع على المرحلة">
+            <div class="rm-quiz-head">
+              <h2 class="rm-section-title">اختبر فهمك (3 أسئلة)</h2>
+              <span id="rmQuizScore" class="result-badge">لم يُحل بعد</span>
+            </div>
+            <div id="rmQuizList" class="quiz-list"></div>
+          </section>
+        </div>
+      </article>
+
       <!-- MODE 1: Calm Editorial Reading View -->
       <article id="challengeIntroView" class="intro-view" hidden>
         <div class="intro-inner">

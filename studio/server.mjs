@@ -273,6 +273,41 @@ export function createStudioServer({ rootDir = DEFAULT_ROOT, fetchImpl = fetch }
         return sendJson(res, 200, result);
       }
 
+      if (pathname === '/api/progress' && req.method === 'GET') {
+        const member = await resolveMember(rootDir, url.searchParams.get('member') || 'abokamal');
+        const progressPath = path.join(rootDir, 'squad', member, 'progress.json');
+        try {
+          const raw = await fs.readFile(progressPath, 'utf8');
+          const parsed = JSON.parse(raw);
+          return sendJson(res, 200, {
+            ok: true,
+            completedTopics: Array.isArray(parsed.completedTopics) ? parsed.completedTopics : [],
+            passedQuizzes: parsed.passedQuizzes && typeof parsed.passedQuizzes === 'object' ? parsed.passedQuizzes : {},
+          });
+        } catch {
+          return sendJson(res, 200, { ok: true, completedTopics: [], passedQuizzes: {} });
+        }
+      }
+
+      if (pathname === '/api/progress' && req.method === 'POST') {
+        const body = await readJsonBody(req);
+        const member = await resolveMember(rootDir, body.member);
+        const completedTopics = Array.isArray(body.completedTopics)
+          ? [...new Set(body.completedTopics.filter((t) => typeof t === 'string' && t.length <= 80))]
+          : [];
+        const passedQuizzes = {};
+        if (body.passedQuizzes && typeof body.passedQuizzes === 'object') {
+          for (const [k, v] of Object.entries(body.passedQuizzes)) {
+            if (typeof k === 'string' && k.length <= 60 && typeof v === 'number') {
+              passedQuizzes[k] = v;
+            }
+          }
+        }
+        const progressPath = path.join(rootDir, 'squad', member, 'progress.json');
+        await fs.writeFile(progressPath, JSON.stringify({ completedTopics, passedQuizzes }, null, 2) + '\n', 'utf8');
+        return sendJson(res, 200, { ok: true, completedTopics, passedQuizzes });
+      }
+
       // Static frontend files
       const safeAsset = pathname === '/' ? '/index.html' : pathname;
       const assetPath = path.resolve(PUBLIC_DIR, `.${safeAsset}`);

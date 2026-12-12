@@ -1,3 +1,5 @@
+import { JS_ROADMAP } from './roadmap-data.js';
+
 const MEMBER_LABELS = {
   abokamal: 'أبو كمال',
   farouk: 'فاروق',
@@ -23,6 +25,9 @@ const state = {
   git: null,
   gemini: { hasKey: false, keyPreview: '', model: 'auto' },
   activeChallengeId: null,
+  activeStageId: JS_ROADMAP[0].id,
+  progress: { completedTopics: [], passedQuizzes: {} },
+  quizSelections: {},
   activeFile: null,
   revealedHints: 0,
   dirty: false,
@@ -88,8 +93,39 @@ function highlightJs(code) {
 }
 
 function renderSimpleMarkdown(text) {
-  return escapeHtml(text)
-    .replace(/```[a-z]*\n([\s\S]*?)```/g, '<pre><code>$1</code></pre>')
+  const blocks = [];
+  const withPlaceholders = String(text).replace(/```[a-z]*\r?\n([\s\S]*?)```/g, (_, code) => {
+    const idx = blocks.length;
+    blocks.push(`<pre><code>${escapeHtml(code.trimEnd())}</code></pre>`);
+    return `@@BLOCK_${idx}@@`;
+  });
+
+  const lines = withPlaceholders.split(/\r?\n/);
+  const htmlLines = [];
+  for (const raw of lines) {
+    const line = raw.trim();
+    if (/^@@BLOCK_\d+@@$/.test(line)) {
+      htmlLines.push(line);
+    } else if (/^---+$/.test(line)) {
+      htmlLines.push('<hr />');
+    } else if (/^###\s+/.test(line)) {
+      htmlLines.push(`<h4>${inlineMd(line.replace(/^###\s+/, ''))}</h4>`);
+    } else if (/^##\s+/.test(line)) {
+      htmlLines.push(`<h3>${inlineMd(line.replace(/^##\s+/, ''))}</h3>`);
+    } else {
+      htmlLines.push(inlineMd(raw));
+    }
+  }
+
+  let html = htmlLines.join('\n');
+  blocks.forEach((b, i) => {
+    html = html.replace(`@@BLOCK_${i}@@`, b);
+  });
+  return html;
+}
+
+function inlineMd(str) {
+  return escapeHtml(str)
     .replace(/`([^`]+)`/g, '<code>$1</code>')
     .replace(/\*\*([^*]+)\*\*/g, '<strong>$1</strong>');
 }
@@ -190,18 +226,34 @@ async function loadState({ keepSelection = true } = {}) {
   state.gemini = data.gemini;
   localStorage.setItem('js_squad_member', state.member);
 
+  const prog = await api(`/api/progress?member=${encodeURIComponent(state.member)}`).catch(() => null);
+  if (prog?.ok) {
+    state.progress = {
+      completedTopics: prog.completedTopics || [],
+      passedQuizzes: prog.passedQuizzes || {},
+    };
+  }
+
   renderTopbar();
   renderMentorSetupState();
   renderChallengeList();
+  renderRoadmapSidebar();
   renderPersonalLists();
 
   if (state.tab === 'arena') {
+    el('roadmapView').hidden = true;
     const targetId =
       keepSelection && state.activeChallengeId && state.challenges.some((c) => c.id === state.activeChallengeId)
         ? state.activeChallengeId
         : state.challenges[0]?.id;
     if (targetId) await selectChallenge(targetId);
+  } else if (state.tab === 'roadmap') {
+    el('challengeIntroView').hidden = true;
+    el('codingView').hidden = true;
+    el('roadmapView').hidden = false;
+    renderRoadmapStage(state.activeStageId);
   } else {
+    el('roadmapView').hidden = true;
     const targetFile =
       keepSelection && state.activeFile && state.activeFile.category !== 'challenges'
         ? state.activeFile
@@ -539,13 +591,244 @@ async function refreshGitBadge() {
   }
 }
 
+async function saveProgress() {
+  const res = await api('/api/progress', {
+    method: 'POST',
+    body: JSON.stringify({
+      member: state.member,
+      completedTopics: state.progress.completedTopics,
+      passedQuizzes: state.progress.passedQuizzes,
+    }),
+  });
+  if (res.ok) refreshGitBadge();
+}
+
+function getMomentumMessage(doneCount, totalCount) {
+  if (doneCount === 0) return 'ابدأ بأول موضوع في المرحلة الأولى — كل مهندس كبير بدأ من هنا!';
+  if (doneCount < 8) return `بداية جامدة يا ${MEMBER_LABELS[state.member] || state.member}! الاستمرارية أهم من السرعة.`;
+  if (doneCount < 18) return 'إنت كده دخلت في الجد! كمّل بنفس الرتم وهتفرق معاك جدًا.';
+  if (doneCount < totalCount) return 'قربت تقفّل الخريطة كلها — فاضل تكة وتبقى جاهز لمشاريع حقيقية!';
+  return 'قفّلت خريطة JavaScript بالكامل! عاش يا بطل!';
+}
+
+function renderRoadmapSidebar() {
+  const totalTopics = JS_ROADMAP.reduce((s, st) => s + st.topics.length, 0);
+  const doneSet = new Set(state.progress.completedTopics);
+  const doneCount = doneSet.size;
+  el('roadmapProgressText').textContent = `${doneCount} / ${totalTopics}`;
+
+  const list = el('roadmapStageList');
+  list.innerHTML = '';
+  for (const st of JS_ROADMAP) {
+    const stageDone = st.topics.filter((t) => doneSet.has(t.id)).length;
+    const allDone = stageDone === st.topics.length;
+    const btn = document.createElement('button');
+    btn.type = 'button';
+    btn.className = `rail-item ${state.tab === 'roadmap' && state.activeStageId === st.id ? 'is-selected' : ''}`;
+    btn.innerHTML = `
+      <span class="rail-item-main">
+        <span class="rail-num">${st.number}</span>
+        <span class="rail-label">${escapeHtml(st.title)}</span>
+      </span>
+      <span class="mono-meta">${stageDone}/${st.topics.length}</span>
+    `;
+    if (allDone) btn.querySelector('.mono-meta').style.color = 'var(--ok)';
+    btn.addEventListener('click', () => {
+      state.activeStageId = st.id;
+      renderRoadmapSidebar();
+      renderRoadmapStage(st.id);
+    });
+    list.appendChild(btn);
+  }
+}
+
+function renderRoadmapStage(stageId) {
+  const st = JS_ROADMAP.find((s) => s.id === stageId) || JS_ROADMAP[0];
+  state.activeStageId = st.id;
+
+  const totalTopics = JS_ROADMAP.reduce((s, item) => s + item.topics.length, 0);
+  const doneSet = new Set(state.progress.completedTopics);
+  const passedQuizzesCount = Object.values(state.progress.passedQuizzes).filter((v) => v >= 2).length;
+  const pct = totalTopics ? Math.round((doneSet.size / totalTopics) * 100) : 0;
+
+  el('momentumLine').textContent = getMomentumMessage(doneSet.size, totalTopics);
+  el('momentumStats').textContent = `${doneSet.size} / ${totalTopics} موضوع · ${passedQuizzesCount} / ${JS_ROADMAP.length} امتحانات`;
+  el('roadmapBarFill').style.width = `${pct}%`;
+
+  el('rmStageSubtitle').textContent = `المرحلة ${st.number} · ${st.subtitle}`;
+  el('rmStageTitle').textContent = st.title;
+  el('rmStageSummary').textContent = st.summary;
+  el('rmDiagramTitle').textContent = st.diagramTitle;
+  el('rmDiagramSvg').innerHTML = st.diagramSvg;
+
+  // Topics checklist
+  const topicsEl = el('rmTopicsList');
+  topicsEl.innerHTML = '';
+  for (const topic of st.topics) {
+    const checked = doneSet.has(topic.id);
+    const label = document.createElement('label');
+    label.className = `topic-row ${checked ? 'is-done' : ''}`;
+    label.innerHTML = `
+      <input class="topic-check" type="checkbox" ${checked ? 'checked' : ''} />
+      <span class="topic-text">${escapeHtml(topic.title)}</span>
+    `;
+    label.querySelector('input').addEventListener('change', async (e) => {
+      if (e.target.checked) {
+        if (!state.progress.completedTopics.includes(topic.id)) state.progress.completedTopics.push(topic.id);
+      } else {
+        state.progress.completedTopics = state.progress.completedTopics.filter((id) => id !== topic.id);
+      }
+      renderRoadmapSidebar();
+      renderRoadmapStage(st.id);
+      await saveProgress();
+    });
+    topicsEl.appendChild(label);
+  }
+
+  // Linked Arena challenges
+  const linksEl = el('rmArenaLinks');
+  linksEl.innerHTML = '';
+  if (st.arenaLinks.length > 0) {
+    linksEl.hidden = false;
+    const tag = document.createElement('span');
+    tag.className = 'mono-meta';
+    tag.textContent = 'تحديات مرتبطة:';
+    linksEl.appendChild(tag);
+    for (const chId of st.arenaLinks) {
+      const btn = document.createElement('button');
+      btn.type = 'button';
+      btn.dir = 'ltr';
+      btn.className = 'btn-quiet btn-xs';
+      btn.textContent = chId;
+      btn.addEventListener('click', async () => {
+        state.activeChallengeId = chId;
+        switchTab('arena');
+      });
+      linksEl.appendChild(btn);
+    }
+  } else {
+    linksEl.hidden = true;
+  }
+
+  // Project box
+  el('rmProjectTitle').textContent = st.project.title;
+  el('rmProjectDesc').textContent = st.project.description;
+  el('rmStartProjectBtn').onclick = async () => {
+    const res = await api('/api/file/save', {
+      method: 'POST',
+      body: JSON.stringify({
+        member: state.member,
+        category: 'playground',
+        name: st.project.fileName,
+        content: st.project.starterCode,
+      }),
+    });
+    if (res.ok) {
+      state.activeFile = { category: 'playground', name: res.fileName };
+      showToast(`تم تجهيز ${res.fileName} في مساحتك!`);
+      await switchTab('myspace');
+    }
+  };
+
+  // Interactive Quiz
+  const savedScore = state.progress.passedQuizzes[st.id];
+  const scoreBadge = el('rmQuizScore');
+  if (typeof savedScore === 'number') {
+    scoreBadge.textContent = `النتيجة: ${savedScore}/${st.quiz.length}`;
+    scoreBadge.className = `result-badge ${savedScore >= 2 ? 'is-pass' : 'is-fail'}`;
+  } else {
+    scoreBadge.textContent = 'لم يُحل بعد';
+    scoreBadge.className = 'result-badge';
+  }
+
+  const quizEl = el('rmQuizList');
+  quizEl.innerHTML = '';
+  const picks = state.quizSelections[st.id] || {};
+  st.quiz.forEach((item, qIdx) => {
+    const card = document.createElement('div');
+    card.className = 'quiz-card';
+    const qTitle = document.createElement('div');
+    qTitle.className = 'quiz-q';
+    qTitle.innerHTML = `${qIdx + 1}. ${inlineMd(item.q)}`;
+    card.appendChild(qTitle);
+
+    const optsWrap = document.createElement('div');
+    optsWrap.className = 'quiz-options';
+    const chosen = picks[qIdx];
+
+    item.options.forEach((optText, oIdx) => {
+      const btn = document.createElement('button');
+      btn.type = 'button';
+      btn.className = 'quiz-opt';
+      if (chosen !== undefined) {
+        btn.disabled = true;
+        if (oIdx === item.answer) btn.classList.add('is-correct');
+        else if (oIdx === chosen) btn.classList.add('is-wrong');
+      }
+      btn.textContent = optText;
+      btn.addEventListener('click', async () => {
+        if (!state.quizSelections[st.id]) state.quizSelections[st.id] = {};
+        state.quizSelections[st.id][qIdx] = oIdx;
+        const answeredCount = Object.keys(state.quizSelections[st.id]).length;
+        if (answeredCount === st.quiz.length) {
+          const score = st.quiz.filter((qq, i) => state.quizSelections[st.id][i] === qq.answer).length;
+          state.progress.passedQuizzes[st.id] = score;
+          await saveProgress();
+          showToast(score >= 2 ? `عاش! جبت ${score}/${st.quiz.length} في اختبار المرحلة!` : `جبت ${score}/${st.quiz.length} — راجع الشرح وجرّب تاني!`);
+        }
+        renderRoadmapStage(st.id);
+      });
+      optsWrap.appendChild(btn);
+    });
+    card.appendChild(optsWrap);
+
+    if (chosen !== undefined) {
+      const exp = document.createElement('div');
+      exp.className = 'quiz-explain';
+      exp.textContent = `${chosen === item.answer ? 'صح! ' : 'خلي بالك: '}${item.explain}`;
+      card.appendChild(exp);
+    }
+    quizEl.appendChild(card);
+  });
+}
+
 function appendChatMessage(role, text) {
   const box = el('mentorMessages');
   const div = document.createElement('div');
   div.className = `chat-msg ${role === 'user' ? 'is-user' : 'is-mentor'}`;
-  div.innerHTML = role === 'user' ? escapeHtml(text) : renderSimpleMarkdown(text);
+  const sender = role === 'user' ? (MEMBER_LABELS[state.member] || 'أنت') : 'المرشد الذكي';
+  const bodyHtml = role === 'user' ? escapeHtml(text) : renderSimpleMarkdown(text);
+  div.innerHTML = `<span class="chat-sender">${escapeHtml(sender)}</span><div class="chat-body">${bodyHtml}</div>`;
   box.appendChild(div);
   box.scrollTop = box.scrollHeight;
+  return div;
+}
+
+function createTypingIndicator() {
+  const box = el('mentorMessages');
+  const div = document.createElement('div');
+  div.className = 'chat-msg is-mentor';
+  div.innerHTML = `
+    <span class="chat-sender">المرشد الذكي</span>
+    <div class="typing-row">
+      <span class="typing-dots"><span></span><span></span><span></span></span>
+      <span class="typing-text">المرشد بيكتب...</span>
+    </div>
+  `;
+  box.appendChild(div);
+  box.scrollTop = box.scrollHeight;
+  const started = Date.now();
+  const timer = setInterval(() => {
+    const secs = Math.floor((Date.now() - started) / 1000);
+    if (secs >= 3) {
+      const label = div.querySelector('.typing-text');
+      if (label) label.textContent = `المرشد بيفكر ويكتب... (${secs}ث)`;
+    }
+  }, 1000);
+  return () => {
+    clearInterval(timer);
+    div.remove();
+  };
 }
 
 async function sendMentorPrompt(message, mode = 'chat') {
@@ -561,7 +844,10 @@ async function sendMentorPrompt(message, mode = 'chat') {
 
   appendChatMessage('user', cleanMsg);
   const sendBtn = el('mentorSendBtn');
+  const inputEl = el('mentorInput');
   sendBtn.disabled = true;
+  inputEl.disabled = true;
+  const stopTyping = createTypingIndicator();
 
   try {
     const ch = state.challenges.find((c) => c.id === state.activeChallengeId);
@@ -588,6 +874,7 @@ async function sendMentorPrompt(message, mode = 'chat') {
       }),
     });
 
+    stopTyping();
     if (!res.ok) {
       appendChatMessage('model', `تنبيه: ${res.error}`);
       return;
@@ -595,9 +882,27 @@ async function sendMentorPrompt(message, mode = 'chat') {
 
     state.chatHistory.push({ role: 'user', text: cleanMsg }, { role: 'model', text: res.reply });
     appendChatMessage('model', res.reply);
+  } catch (err) {
+    stopTyping();
+    appendChatMessage('model', `تنبيه: ${err?.message || 'حصلت مشكلة في الاتصال بالسيرفر.'}`);
   } finally {
     sendBtn.disabled = false;
+    inputEl.disabled = false;
+    inputEl.focus();
   }
+}
+
+async function switchTab(nextTab) {
+  state.tab = nextTab;
+  document.querySelectorAll('.nav-tab').forEach((b) => {
+    const active = b.dataset.tab === nextTab;
+    b.classList.toggle('is-active', active);
+    b.setAttribute('aria-selected', String(active));
+  });
+  el('arenaSidebar').hidden = nextTab !== 'arena';
+  el('roadmapSidebar').hidden = nextTab !== 'roadmap';
+  el('myspaceSidebar').hidden = nextTab !== 'myspace';
+  await loadState({ keepSelection: true });
 }
 
 function wireEvents() {
@@ -605,15 +910,7 @@ function wireEvents() {
     btn.addEventListener('click', async () => {
       const nextTab = btn.dataset.tab;
       if (nextTab === state.tab) return;
-      state.tab = nextTab;
-      document.querySelectorAll('.nav-tab').forEach((b) => {
-        const active = b.dataset.tab === nextTab;
-        b.classList.toggle('is-active', active);
-        b.setAttribute('aria-selected', String(active));
-      });
-      el('arenaSidebar').hidden = nextTab !== 'arena';
-      el('myspaceSidebar').hidden = nextTab !== 'myspace';
-      await loadState({ keepSelection: false });
+      await switchTab(nextTab);
     });
   });
 
